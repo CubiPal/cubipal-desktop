@@ -21,6 +21,20 @@ interface DeviceState {
   problem?: string;
   // Firmware too old to check the Pal's identity before the token is sent.
   legacy_pairing?: boolean;
+  // CubiCare; absent on firmware without it.
+  care?: CareState | null;
+}
+
+interface CareState {
+  on: boolean;
+  gesture: boolean;
+  paused: string;
+  food: number;
+  fun: number;
+  energy: number;
+  love: number;
+  need: string;
+  grumpy: boolean;
 }
 
 interface DiscoveredPal {
@@ -106,6 +120,10 @@ let lastConfirmedSkin: string | null = null;
 // When a skin change last failed; the error clears on a later good poll.
 let skinErrorAt = 0;
 const SKIN_ERROR_MIN_MS = 10_000;
+// The CubiCare toggle's last value confirmed by the Pal, and whether a
+// change is on its way (the 5 s refresh must not flip it back meanwhile).
+let lastConfirmedCare: boolean | null = null;
+let careBusy = false;
 let firmwareUpdateReady = false;
 // True from "Install Update" until the update ends (or fails).
 let otaInProgress = false;
@@ -124,6 +142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupPairingModal();
   setupFocusModal();
   setupActionButtons();
+  setupCareCard();
   setupCalendarTab();
   setupRemindersTab();
   setupTrayListeners();
@@ -248,6 +267,8 @@ async function refreshDeviceStatus() {
         skinError.classList.add("hidden");
       }
 
+      renderCare(dev.care ?? null);
+
       pill.className = "status-pill online";
       pillText.textContent = "Online";
 
@@ -277,6 +298,8 @@ async function refreshDeviceStatus() {
         skinEl.value = ""; // "—": the skin is unknown while offline
       }
 
+      renderCare(null);
+
       pill.className = "status-pill offline";
       pillText.textContent = "Offline";
 
@@ -287,6 +310,7 @@ async function refreshDeviceStatus() {
       document.getElementById("ota-card")?.classList.add("hidden");
       lastFirmwareCheckAt = 0; // re-check as soon as the Pal is back
       currentDeviceIp = null;
+      renderCare(null);
       nameEl.textContent = "No CubiPal Paired";
       subtitleEl.textContent = "Click Scan Network to find your Pal on this Wi-Fi, then use the show-code gesture to get its pairing code.";
       ipEl.textContent = "Not connected";
@@ -413,6 +437,94 @@ function setupActionButtons() {
     } finally {
       skinEl.disabled = false;
     }
+  });
+}
+
+const CARE_NEED_TEXT: Record<string, string> = {
+  food: "food",
+  fun: "some play",
+  energy: "a rest",
+  love: "a cuddle",
+};
+
+// Shows CubiCare's card, or hides it when the Pal is offline or its
+// firmware has no CubiCare.
+function renderCare(care: CareState | null) {
+  const card = document.getElementById("care-card");
+  const body = document.getElementById("care-body");
+  const toggle = document.getElementById("toggle-care") as HTMLInputElement | null;
+  const status = document.getElementById("care-status");
+  if (!card || !body || !toggle || !status) return;
+  card.classList.toggle("hidden", !care);
+  if (!care) {
+    lastConfirmedCare = null;
+    return;
+  }
+  lastConfirmedCare = care.on;
+  if (!careBusy) toggle.checked = care.on;
+  body.classList.toggle("hidden", !care.on);
+  const bars: [string, number][] = [
+    ["care-food", care.food],
+    ["care-fun", care.fun],
+    ["care-energy", care.energy],
+    ["care-love", care.love],
+  ];
+  for (const [id, value] of bars) {
+    const bar = document.getElementById(id);
+    if (!bar) continue;
+    bar.style.width = `${Math.max(0, Math.min(100, value))}%`;
+    bar.classList.toggle("low", value < 35);
+    bar.parentElement?.setAttribute("aria-label", `${id.slice(5)} ${value} of 100`);
+  }
+  const paused =
+    care.paused === "bedtime" ? "Paused for bedtime. " : care.paused === "away" ? "Paused while nobody is at the desk. " : "";
+  const mood = care.grumpy ? "Feeling neglected! " : "";
+  const wants = care.need ? `Would like ${CARE_NEED_TEXT[care.need] ?? care.need}.` : "Happy.";
+  status.textContent = paused + mood + wants;
+}
+
+function setupCareCard() {
+  const toggle = document.getElementById("toggle-care") as HTMLInputElement | null;
+  const errorEl = document.getElementById("care-error");
+  const showError = (msg: string) => {
+    if (!errorEl) return;
+    errorEl.textContent = msg;
+    errorEl.classList.remove("hidden");
+  };
+
+  toggle?.addEventListener("change", async () => {
+    const wanted = toggle.checked;
+    errorEl?.classList.add("hidden");
+    careBusy = true;
+    toggle.disabled = true;
+    try {
+      await invoke("set_care_mode", { on: wanted });
+      lastConfirmedCare = wanted;
+      document.getElementById("care-body")?.classList.toggle("hidden", !wanted);
+    } catch (e) {
+      toggle.checked = lastConfirmedCare ?? false;
+      showError(`Couldn't change CubiCare: ${e}`);
+    } finally {
+      careBusy = false;
+      toggle.disabled = false;
+      await refreshDeviceStatus();
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-care]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const action = btn.dataset.care!;
+      errorEl?.classList.add("hidden");
+      btn.disabled = true;
+      try {
+        await invoke("care_action", { action });
+      } catch (e) {
+        showError(`${e}`);
+      } finally {
+        btn.disabled = false;
+        await refreshDeviceStatus();
+      }
+    });
   });
 }
 

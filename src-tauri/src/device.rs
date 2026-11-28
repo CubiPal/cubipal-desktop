@@ -40,6 +40,27 @@ pub struct DiscoveredPal {
     pub fw: String,
 }
 
+/// CubiCare, the Pal's optional virtual-pet mode (`"care"` in `/api/state`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CareState {
+    pub on: bool,
+    /// The triple-tap gesture is enabled.
+    pub gesture: bool,
+    /// "off", "bedtime", "away", or "" while the needs are running.
+    pub paused: String,
+    pub food: u8,
+    pub fun: u8,
+    pub energy: u8,
+    pub love: u8,
+    /// "food", "fun", "energy", "love", or "" when nothing is low.
+    pub need: String,
+    pub grumpy: bool,
+}
+
+/// The care actions the Pal accepts on `POST /api/care`.
+const CARE_ACTIONS: [&str; 4] = ["feed", "play", "pet", "nap"];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceState {
     pub robot: String,
@@ -65,6 +86,9 @@ pub struct DeviceState {
     /// checked before the token is sent (B-4): suggest a firmware update.
     #[serde(default)]
     pub legacy_pairing: bool,
+    /// CubiCare; None on firmware without it.
+    #[serde(default)]
+    pub care: Option<CareState>,
 }
 
 impl DeviceState {
@@ -87,6 +111,7 @@ impl DeviceState {
             connected: false,
             problem,
             legacy_pairing: false,
+            care: None,
         }
     }
 }
@@ -912,6 +937,7 @@ pub async fn get_paired_device() -> Result<Option<DeviceState>, String> {
         connected: true,
         problem: None,
         legacy_pairing: target.legacy,
+        care: parse_care(&val),
     }))
 }
 
@@ -962,6 +988,51 @@ pub async fn set_device_skin(skin: String) -> Result<(), String> {
     } else {
         Err(device_error(res).await)
     }
+}
+
+/// The `"care"` object of `/api/state`, if the firmware has CubiCare.
+fn parse_care(state: &serde_json::Value) -> Option<CareState> {
+    state
+        .get("care")
+        .filter(|c| c.is_object())
+        .and_then(|c| serde_json::from_value(c.clone()).ok())
+}
+
+/// POSTs a form to the paired Pal and maps its errors for the UI.
+async fn post_to_pal(path: &str, form: &[(&str, &str)]) -> Result<(), String> {
+    let target = paired_target().await?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let res = client
+        .post(format!("http://{}{}", target.ip, path))
+        .header("X-Pet", "1")
+        .bearer_auth(&target.token)
+        .form(form)
+        .send()
+        .await
+        .map_err(reach_error)?;
+    if res.status().is_success() {
+        Ok(())
+    } else {
+        Err(device_error(res).await)
+    }
+}
+
+/// Turns CubiCare on or off.
+#[tauri::command]
+pub async fn set_care_mode(on: bool) -> Result<(), String> {
+    post_to_pal("/api/settings", &[("care_on", if on { "1" } else { "0" })]).await
+}
+
+/// A CubiCare action: feed, play, pet or nap.
+#[tauri::command]
+pub async fn care_action(action: String) -> Result<(), String> {
+    if !CARE_ACTIONS.contains(&action.as_str()) {
+        return Err("Unknown care action".to_string());
+    }
+    post_to_pal("/api/care", &[("act", action.as_str())]).await
 }
 
 #[tauri::command]
@@ -1076,6 +1147,28 @@ mod tests {
         assert_eq!(info.version(), Some("1.1.0"));
         let legacy: DeviceInfo = serde_json::from_str(r#"{"fw":"1 Nov 12 2026"}"#).unwrap();
         assert_eq!(legacy.version(), Some("1 Nov 12 2026"));
+    }
+
+    #[test]
+    fn care_state_reads_the_firmware_contract() {
+        let state: serde_json::Value = serde_json::from_str(
+            r#"{"robot":"Cubi","care":{"on":true,"gesture":true,"paused":"","food":62,"fun":30,"energy":80,"love":55,"need":"fun","grumpy":false}}"#,
+        )
+        .unwrap();
+        let care = parse_care(&state).unwrap();
+        assert!(care.on && care.gesture && !care.grumpy);
+        assert_eq!(
+            (care.food, care.fun, care.energy, care.love),
+            (62, 30, 80, 55)
+        );
+        assert_eq!(care.need, "fun");
+        // Firmware without CubiCare.
+        assert_eq!(parse_care(&serde_json::json!({"robot":"Cubi"})), None);
+        // Missing fields fall back to defaults rather than failing.
+        assert_eq!(
+            parse_care(&serde_json::json!({"care":{"on":false}})),
+            Some(CareState::default())
+        );
     }
 
     fn identified(id: &str) -> Probe {

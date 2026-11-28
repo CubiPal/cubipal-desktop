@@ -139,6 +139,33 @@
             </div>
           </div>
 
+          <!-- CubiCare: the Pal's optional virtual-pet mode -->
+          <div class="card care-card hidden" id="care-card">
+            <label class="toggle-row">
+              <div class="toggle-label">
+                <strong>CubiCare</strong>
+                <p class="text-muted text-xs">Look after your Pal: food, fun, rest and cuddles. Three quick taps on its head also turn it on or off.</p>
+              </div>
+              <input type="checkbox" id="toggle-care" class="toggle-switch" />
+            </label>
+            <div id="care-body" class="hidden">
+              <div class="care-needs">
+                <span class="care-label">Food</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-food"></div></div>
+                <span class="care-label">Fun</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-fun"></div></div>
+                <span class="care-label">Energy</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-energy"></div></div>
+                <span class="care-label">Love</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-love"></div></div>
+              </div>
+              <p class="text-muted text-xs mt-1" id="care-status" role="status"></p>
+              <div class="care-actions">
+                <button class="btn btn-secondary text-xs" data-care="feed">Feed</button>
+                <button class="btn btn-secondary text-xs" data-care="play">Play</button>
+                <button class="btn btn-secondary text-xs" data-care="pet">Cuddle</button>
+                <button class="btn btn-secondary text-xs" data-care="nap">Nap</button>
+              </div>
+            </div>
+            <div class="error-msg hidden" id="care-error" role="alert"></div>
+          </div>
+
           <!-- Scan Results Card -->
           <div class="card scan-card hidden" id="scan-results-card">
             <div class="flex-between mb-3">
