@@ -40,6 +40,9 @@ interface NearbyPal {
 interface PalFriend {
   id: string;
   name: string;
+  // The name with the short id added when two friends share a name; absent
+  // on firmware that doesn't send it.
+  label?: string;
   near: string;
   care: boolean;
   focus: boolean;
@@ -52,7 +55,12 @@ interface PalsState {
   focus: boolean;
   channel: number;
   quietFor: string;
+  // This Pal's short id, as other Pals list it ("Pal 3f9a").
+  me?: string;
   code: string;
+  codeSec?: number;
+  // "expired" or "tries" shortly after a code stopped working.
+  codeLost?: string;
   nearby: NearbyPal[];
   friends: PalFriend[];
   outbox: { to: string; status: string } | null;
@@ -501,6 +509,18 @@ const CARE_NEED_TEXT: Record<string, string> = {
   love: "a cuddle",
 };
 
+// A short result line under a card ("Yum!", "Friends with Bob"), shown in a
+// neutral style and hidden again after a while. Errors use the red line.
+const noteTimers = new Map<string, number>();
+function showNote(id: string, text: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("hidden", !text);
+  window.clearTimeout(noteTimers.get(id));
+  if (text) noteTimers.set(id, window.setTimeout(() => el.classList.add("hidden"), 8000));
+}
+
 // Shows CubiCare's card, or hides it when the Pal is offline or its
 // firmware has no CubiCare.
 function renderCare(care: CareState | null) {
@@ -531,8 +551,12 @@ function renderCare(care: CareState | null) {
     bar.parentElement?.setAttribute("aria-label", `${id.slice(5)} ${value} of 100`);
   }
   const paused =
-    care.paused === "bedtime" ? "Paused for bedtime. " : care.paused === "away" ? "Paused while nobody is at the desk. " : "";
-  const mood = care.grumpy ? "Feeling neglected! " : "";
+    care.paused === "bedtime"
+      ? "Paused for bedtime. "
+      : care.paused === "away"
+        ? "Paused while it sleeps with nobody at the desk. "
+        : "";
+  const mood = care.grumpy ? "Feeling neglected (it never leaves, it just misses you). " : "";
   const wants = care.need ? `Would like ${CARE_NEED_TEXT[care.need] ?? care.need}.` : "Happy.";
   status.textContent = paused + mood + wants;
 }
@@ -552,7 +576,7 @@ function setupCareCard() {
     careBusy = true;
     toggle.disabled = true;
     try {
-      await invoke("set_care_mode", { on: wanted });
+      showNote("care-note", await invoke<string>("set_care_mode", { on: wanted }));
       lastConfirmedCare = wanted;
       document.getElementById("care-body")?.classList.toggle("hidden", !wanted);
     } catch (e) {
@@ -571,9 +595,13 @@ function setupCareCard() {
       errorEl?.classList.add("hidden");
       btn.disabled = true;
       try {
-        await invoke("care_action", { action });
+        showNote("care-note", await invoke<string>("care_action", { action }));
       } catch (e) {
-        showError(`${e}`);
+        // "Not hungry right now", "Still eating", "CubiCare is off" are the
+        // Pal's answers, not failures: show them as a note. Only a Pal that
+        // can't be reached is an error.
+        if (`${e}`.startsWith("Couldn't reach")) showError(`${e}`);
+        else showNote("care-note", `${e}`);
       } finally {
         btn.disabled = false;
         await refreshDeviceStatus();
@@ -584,7 +612,10 @@ function setupCareCard() {
 
 // Shows the Profiles card, or hides it when the Pal is offline or its
 // firmware has no profiles. The dropdown is left alone while it has focus.
+let lastProfiles: ProfilesState | null = null;
+
 function renderProfiles(profiles: ProfilesState | null) {
+  lastProfiles = profiles;
   const card = document.getElementById("profiles-card");
   const select = document.getElementById("profile-select") as HTMLSelectElement | null;
   const status = document.getElementById("profile-status");
@@ -613,13 +644,13 @@ function setupProfilesCard() {
   const select = document.getElementById("profile-select") as HTMLSelectElement | null;
   const nameEl = document.getElementById("profile-name") as HTMLInputElement | null;
   const errorEl = document.getElementById("profile-error");
-  const run = async (btnId: string, call: () => Promise<unknown>) => {
+  const run = async (btnId: string, call: () => Promise<string | void>) => {
     const btn = document.getElementById(btnId) as HTMLButtonElement | null;
     btn?.addEventListener("click", async () => {
       errorEl?.classList.add("hidden");
       btn.disabled = true;
       try {
-        await call();
+        showNote("profile-note", (await call()) ?? "");
       } catch (e) {
         if (errorEl) {
           errorEl.textContent = `${e}`;
@@ -632,14 +663,46 @@ function setupProfilesCard() {
     });
   };
   const slot = () => Number(select?.value ?? 0);
-  run("btn-profile-apply", () => invoke("apply_profile", { slot: String(slot()) }));
+  run("btn-profile-apply", () => invoke<string>("apply_profile", { slot: String(slot()) }));
   run("btn-profile-save", async () => {
-    await invoke("save_profile", { slot: slot(), name: nameEl?.value ?? "" });
+    // Saving over a used slot replaces what it holds: ask first.
+    const old = lastProfiles?.slots.find((x) => x.slot === slot());
+    if (old && !old.empty && !confirm(`Replace "${old.name}" with your Pal's current settings?`)) return;
+    const msg = await invoke<string>("save_profile", { slot: slot(), name: nameEl?.value ?? "" });
     if (nameEl) nameEl.value = "";
+    return msg;
   });
-  run("btn-profile-default", () => invoke("set_default_profile", { slot: slot() }));
-  run("btn-profile-restore", () => invoke("apply_profile", { slot: "default" }));
+  run("btn-profile-default", () => invoke<string>("set_default_profile", { slot: slot() }));
+  run("btn-profile-restore", () => invoke<string>("apply_profile", { slot: "default" }));
+  run("btn-profile-delete", async () => {
+    const old = lastProfiles?.slots.find((x) => x.slot === slot());
+    if (!old || old.empty || !confirm(`Delete "${old.name}"?`)) return;
+    return invoke<string>("delete_profile", { slot: slot() });
+  });
+  run("btn-profile-factory", async () => {
+    if (
+      !confirm(
+        "Go back to the factory settings? This switches CubiCare off, turns sound on and the bedtime schedule off. WiFi, names, pairing, time zone, clock, eye height and saved profiles are kept.",
+      )
+    )
+      return;
+    return invoke<string>("apply_profile", { slot: "factory" });
+  });
 }
+
+// What the Pal's last message to a friend came to, in plain words.
+const MESSAGE_STATUS: Record<string, string> = {
+  sending: "sending...",
+  delivered: "delivered",
+  busy: "they are busy right now, try again in a few seconds",
+  bedtime: "they are asleep for the night",
+  failed: "couldn't reach them",
+};
+
+// Signal strength, not a place: how the "Add a friend" list describes a Pal.
+const NEAR_PLAIN: Record<string, string> = { desk: "very close", nearby: "nearby", far: "far" };
+
+let messageSent = false;
 
 const NEAR_TEXT: Record<string, string> = {
   desk: "at your desk",
@@ -678,42 +741,68 @@ function renderPals(pals: PalsState | null) {
   if (!pals.on) parts.push("Talking to other Pals is off (turn it on in Open Web Control)");
   else if (!pals.running) parts.push("Waiting for WiFi");
   else parts.push(pals.nearby.length ? `${pals.nearby.length} Pal(s) around` : "No other Pals heard");
+  if (pals.me && pals.on) parts.push(`This Pal is "Pal ${pals.me}" in other Pals' lists`);
   if (pals.quietFor) parts.push(`Quiet while ${pals.quietFor} is focusing`);
-  if (pals.code) parts.push(`My friend code: ${pals.code.slice(0, 3)} ${pals.code.slice(3)}`);
-  if (pals.outbox) parts.push(`Last message: ${pals.outbox.status}`);
+  if (pals.code) {
+    parts.push(
+      `My friend code: ${pals.code.slice(0, 3)} ${pals.code.slice(3)} (Pal ${pals.me ?? ""}, valid for another ${Math.max(1, pals.codeSec ?? 0)} s)`,
+    );
+  } else if (pals.codeLost === "tries") {
+    parts.push('The friend code was used up by wrong tries. Press "Show my friend code" again');
+  } else if (pals.codeLost === "expired") {
+    parts.push('The friend code expired. Press "Show my friend code" again');
+  }
+  if (pals.outbox) parts.push(`Last message: ${MESSAGE_STATUS[pals.outbox.status] ?? pals.outbox.status}`);
   status.textContent = parts.join(". ");
+  // Keep the typed message until it is delivered, so a busy or sleeping
+  // friend doesn't cost the user a retype.
+  if (messageSent && pals.outbox) {
+    if (pals.outbox.status === "delivered") {
+      const box = document.getElementById("pals-message") as HTMLInputElement | null;
+      if (box) box.value = "";
+      messageSent = false;
+    } else if (pals.outbox.status !== "sending") {
+      messageSent = false;
+    }
+  }
 
   list.replaceChildren(
     ...pals.friends.map((f) => {
       const li = document.createElement("li");
       const label = document.createElement("span");
-      label.textContent = `${f.name}: ${NEAR_TEXT[f.near] ?? f.near}${f.focus ? ", focusing" : ""}`;
+      label.textContent = `${f.label || f.name}: ${NEAR_TEXT[f.near] ?? f.near}${f.focus ? ", focusing" : ""}`;
       const remove = document.createElement("button");
       remove.className = "btn btn-secondary text-xs";
       remove.textContent = "Remove";
-      remove.addEventListener("click", () => runPalsCall(remove, () => invoke("remove_pal_friend", { id: f.id })));
+      remove.addEventListener("click", () => {
+        if (!confirm(`Stop being friends with ${f.label || f.name}?`)) return;
+        runPalsCall(remove, () => invoke<string>("remove_pal_friend", { id: f.id }));
+      });
       li.append(label, remove);
       return li;
     }),
   );
   fillSelect(
     to,
-    pals.friends.map((f) => ({ value: f.id, label: f.name })),
+    pals.friends.map((f) => ({ value: f.id, label: f.label || f.name })),
   );
   fillSelect(
     add,
     pals.nearby
       .filter((n) => !n.friend)
-      .map((n) => ({ value: n.id, label: `Pal ${n.id.slice(-4)} (${NEAR_TEXT[n.bucket] ?? n.bucket})` })),
+      .map((n) => ({
+        value: n.id,
+        label: `Pal ${n.id.slice(-4)}${n.name ? ` (${n.name})` : ""} - ${NEAR_PLAIN[n.bucket] ?? n.bucket}`,
+      })),
   );
 }
 
-async function runPalsCall(btn: HTMLButtonElement, call: () => Promise<unknown>) {
+async function runPalsCall(btn: HTMLButtonElement, call: () => Promise<string | void>) {
   const errorEl = document.getElementById("pals-error");
   errorEl?.classList.add("hidden");
   btn.disabled = true;
   try {
-    await call();
+    showNote("pals-note", (await call()) ?? "");
   } catch (e) {
     if (errorEl) {
       errorEl.textContent = `${e}`;
@@ -730,20 +819,22 @@ function setupPalsCard() {
   const add = document.getElementById("pals-add") as HTMLSelectElement | null;
   const message = document.getElementById("pals-message") as HTMLInputElement | null;
   const code = document.getElementById("pals-code") as HTMLInputElement | null;
-  const bind = (id: string, call: () => Promise<unknown>) => {
+  const bind = (id: string, call: () => Promise<string | void>) => {
     const btn = document.getElementById(id) as HTMLButtonElement | null;
     btn?.addEventListener("click", () => runPalsCall(btn, call));
   };
   bind("btn-pals-send", async () => {
-    await invoke("send_pal_message", { to: to?.value ?? "", text: message?.value ?? "" });
-    if (message) message.value = "";
+    const msg = await invoke<string>("send_pal_message", { to: to?.value ?? "", text: message?.value ?? "" });
+    messageSent = true; // the box is cleared once the Pal reports "delivered"
+    return msg;
   });
-  bind("btn-pals-play", () => invoke("invite_pal_play", { to: to?.value ?? "" }));
+  bind("btn-pals-play", () => invoke<string>("invite_pal_play", { to: to?.value ?? "" }));
   bind("btn-pals-add", async () => {
-    await invoke("add_pal_friend", { id: add?.value ?? "", code: code?.value ?? "" });
+    const msg = await invoke<string>("add_pal_friend", { id: add?.value ?? "", code: code?.value ?? "" });
     if (code) code.value = "";
+    return msg;
   });
-  bind("btn-pals-code", () => invoke("show_friend_code"));
+  bind("btn-pals-code", () => invoke<string>("show_friend_code"));
 }
 
 function setupPairingModal() {

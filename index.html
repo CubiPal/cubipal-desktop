@@ -151,12 +151,15 @@
             </div>
             <div class="profile-row">
               <input id="profile-name" type="text" maxlength="20" placeholder="Name, e.g. Focus days" aria-label="Profile name" />
-              <button class="btn btn-secondary text-xs btn-nowrap" id="btn-profile-save">Save current settings here</button>
+              <button class="btn btn-secondary text-xs btn-nowrap" id="btn-profile-save">Save current settings in the profile above</button>
             </div>
             <div class="care-actions">
               <button class="btn btn-secondary text-xs" id="btn-profile-default">Make it my defaults</button>
               <button class="btn btn-secondary text-xs" id="btn-profile-restore">Restore my defaults</button>
+              <button class="btn btn-secondary text-xs" id="btn-profile-delete">Delete</button>
+              <button class="btn btn-secondary text-xs" id="btn-profile-factory">Restore factory settings</button>
             </div>
+            <p class="text-muted text-xs hidden" id="profile-note" role="status"></p>
             <div class="error-msg hidden" id="profile-error" role="alert"></div>
           </div>
 
@@ -164,7 +167,7 @@
           <div class="card pals-card hidden" id="pals-card">
             <div class="toggle-label">
               <strong>Friends</strong>
-              <p class="text-muted text-xs" id="pals-status">Pals on the same WiFi notice each other.</p>
+              <p class="text-muted text-xs" id="pals-status">Pals within radio range notice each other.</p>
             </div>
             <ul class="pals-list" id="pals-friends"></ul>
             <div class="profile-row">
@@ -183,6 +186,8 @@
             <div class="care-actions">
               <button class="btn btn-secondary text-xs" id="btn-pals-code">Show my friend code</button>
             </div>
+            <p class="text-muted text-xs">To make friends, press "Show my friend code" on one Pal: its eyes show the code and its short id (such as 3f9a). On the other Pal pick the Pal with that id and type the code. The code works for 2 minutes. Friends can see when you have a focus timer running.</p>
+            <p class="text-muted text-xs hidden" id="pals-note" role="status"></p>
             <div class="error-msg hidden" id="pals-error" role="alert"></div>
           </div>
 
@@ -191,7 +196,7 @@
             <label class="toggle-row">
               <div class="toggle-label">
                 <strong>CubiCare</strong>
-                <p class="text-muted text-xs">Look after your Pal: food, fun, rest and cuddles. Three quick taps on its head also turn it on or off.</p>
+                <p class="text-muted text-xs">Look after your Pal: food, fun, rest and cuddles. It never dies or leaves; it just looks sad when neglected. Tap, tap, then hold its head for about a second to turn it on or off.</p>
               </div>
               <input type="checkbox" id="toggle-care" class="toggle-switch" />
             </label>
@@ -199,7 +204,7 @@
               <div class="care-needs">
                 <span class="care-label">Food</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-food"></div></div>
                 <span class="care-label">Fun</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-fun"></div></div>
-                <span class="care-label">Energy</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-energy"></div></div>
+                <span class="care-label">Rest</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-energy"></div></div>
                 <span class="care-label">Love</span><div class="progress-bar-bg"><div class="progress-bar-fill" id="care-love"></div></div>
               </div>
               <p class="text-muted text-xs mt-1" id="care-status" role="status"></p>
@@ -210,6 +215,7 @@
                 <button class="btn btn-secondary text-xs" data-care="nap">Nap</button>
               </div>
             </div>
+            <p class="text-muted text-xs hidden" id="care-note" role="status"></p>
             <div class="error-msg hidden" id="care-error" role="alert"></div>
           </div>
 
