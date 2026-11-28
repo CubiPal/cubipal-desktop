@@ -129,6 +129,7 @@ pub fn run() {
             device::apply_profile,
             device::save_profile,
             device::set_default_profile,
+            device::delete_profile,
             device::show_friend_code,
             device::add_pal_friend,
             device::remove_pal_friend,

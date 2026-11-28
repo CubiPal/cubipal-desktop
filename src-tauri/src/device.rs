@@ -25,7 +25,9 @@ const RELOCATE_RETRY: Duration = Duration::from_secs(60);
 /// Shown when the Pal doesn't answer on the network (TR2-06).
 pub const UNREACHABLE_MSG: &str =
     "Couldn't reach your Pal \u{2014} is it on and on the same Wi-Fi?";
-/// Shown for HTTP 409: the firmware refuses while a timer or bedtime runs.
+/// Shown for HTTP 409 from the older endpoints: the firmware refuses while a
+/// timer or bedtime runs. The CubiCare, profile and friend endpoints use 409
+/// for many other reasons and show the Pal's own message instead.
 pub const BUSY_MSG: &str =
     "Your Pal is busy (a timer or bedtime is running) \u{2014} try again after it ends.";
 
@@ -45,7 +47,7 @@ pub struct DiscoveredPal {
 #[serde(default)]
 pub struct CareState {
     pub on: bool,
-    /// The triple-tap gesture is enabled.
+    /// The gesture (tap, tap, hold the third touch about a second) is enabled.
     pub gesture: bool,
     /// "off", "bedtime", "away", or "" while the needs are running.
     pub paused: String,
@@ -109,6 +111,8 @@ pub struct NearbyPal {
 pub struct PalFriend {
     pub id: String,
     pub name: String,
+    /// The name to show: with the short id added when two friends share a name.
+    pub label: String,
     /// "desk", "nearby", "far" or "away".
     pub near: String,
     pub care: bool,
@@ -136,8 +140,16 @@ pub struct PalsState {
     /// Name of the nearby friend whose focus keeps this Pal quiet.
     #[serde(rename = "quietFor")]
     pub quiet_for: String,
+    /// This Pal's short id (last four hex digits), as other Pals list it.
+    pub me: String,
     /// The one-time friend code being shown, if any.
     pub code: String,
+    /// Seconds the code stays valid.
+    #[serde(rename = "codeSec")]
+    pub code_sec: u32,
+    /// "expired" or "tries" shortly after a code stopped working, else "".
+    #[serde(rename = "codeLost")]
+    pub code_lost: String,
     pub nearby: Vec<NearbyPal>,
     pub friends: Vec<PalFriend>,
     pub outbox: Option<PalOutbox>,
@@ -820,20 +832,39 @@ pub async fn device_error(res: reqwest::Response) -> String {
     describe_device_error(status.as_u16(), &body)
 }
 
-pub fn describe_device_error(status: u16, body: &str) -> String {
-    let msg = serde_json::from_str::<serde_json::Value>(body)
+/// The Pal's `msg` from a JSON body, else a short excerpt of the body.
+fn body_message(body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v["msg"].as_str().map(str::to_string))
-        .unwrap_or_else(|| body.trim().chars().take(200).collect());
-    let msg = msg.trim();
+        .unwrap_or_else(|| body.trim().chars().take(200).collect())
+        .trim()
+        .to_string()
+}
+
+/// Error text for the older endpoints, where HTTP 409 always means "a timer
+/// or bedtime is running".
+pub fn describe_device_error(status: u16, body: &str) -> String {
+    describe_error(status, body, true)
+}
+
+/// Error text for the CubiCare, profile and friend endpoints. Their 409
+/// answers are specific ("CubiCare is off", "Cubi isn't in range right now",
+/// ...), so the Pal's own message is shown, not the timer or bedtime text.
+pub fn describe_pal_error(status: u16, body: &str) -> String {
+    describe_error(status, body, false)
+}
+
+fn describe_error(status: u16, body: &str, busy_on_409: bool) -> String {
+    let msg = body_message(body);
     eprintln!("CubiPal answered HTTP {}: {}", status, msg);
     match status {
         401 => "Your CubiPal no longer accepts this app's pairing (it may have been reset). Unpair and pair it again.".to_string(),
-        409 => BUSY_MSG.to_string(),
+        409 if busy_on_409 || msg.is_empty() => BUSY_MSG.to_string(),
         _ if msg.is_empty() => {
             "Your Pal couldn't do that right now. Try again in a moment.".to_string()
         }
-        _ => msg.to_string(),
+        _ => msg,
     }
 }
 
@@ -1125,11 +1156,16 @@ fn valid_profile_target(target: &str) -> bool {
             .is_ok_and(|n| n < PROFILE_SLOTS && target.len() == 1)
 }
 
-/// POSTs a form to the paired Pal and maps its errors for the UI.
-async fn post_to_pal(path: &str, form: &[(&str, &str)]) -> Result<(), String> {
+/// POSTs a form to the paired Pal and maps its errors for the UI. Returns the
+/// Pal's own message ("Yum!", "Not hungry right now"...) so the app can show it.
+async fn post_to_pal(
+    path: &str,
+    form: &[(&str, &str)],
+    timeout_secs: u64,
+) -> Result<String, String> {
     let target = paired_target().await?;
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(timeout_secs))
         .build()
         .map_err(|e| e.to_string())?;
     let res = client
@@ -1141,39 +1177,58 @@ async fn post_to_pal(path: &str, form: &[(&str, &str)]) -> Result<(), String> {
         .await
         .map_err(reach_error)?;
     if res.status().is_success() {
-        Ok(())
+        Ok(body_message(&res.text().await.unwrap_or_default()))
     } else {
-        Err(device_error(res).await)
+        let status = res.status().as_u16();
+        let body = res.text().await.unwrap_or_default();
+        Err(describe_pal_error(status, &body))
     }
 }
+
+/// How long most calls to the Pal may take.
+const PAL_TIMEOUT_S: u64 = 4;
+/// Adding a friend makes the Pal look the other one up (up to 2 s), connect
+/// (2.5 s) and wait for its answer (4 s): about 8.5 s in the worst case.
+const ADD_FRIEND_TIMEOUT_S: u64 = 12;
 
 /// Turns CubiCare on or off.
 #[tauri::command]
-pub async fn set_care_mode(on: bool) -> Result<(), String> {
-    post_to_pal("/api/settings", &[("care_on", if on { "1" } else { "0" })]).await
+pub async fn set_care_mode(on: bool) -> Result<String, String> {
+    post_to_pal(
+        "/api/settings",
+        &[("care_on", if on { "1" } else { "0" })],
+        PAL_TIMEOUT_S,
+    )
+    .await
 }
 
-/// A CubiCare action: feed, play, pet or nap.
+/// A CubiCare action: feed, play, pet or nap. Returns what the Pal says
+/// about it ("Yum!", "Not hungry right now" comes back as an error).
 #[tauri::command]
-pub async fn care_action(action: String) -> Result<(), String> {
+pub async fn care_action(action: String) -> Result<String, String> {
     if !CARE_ACTIONS.contains(&action.as_str()) {
         return Err("Unknown care action".to_string());
     }
-    post_to_pal("/api/care", &[("act", action.as_str())]).await
+    post_to_pal("/api/care", &[("act", action.as_str())], PAL_TIMEOUT_S).await
 }
 
 /// Applies a saved profile: `0`..`3`, `default` (my defaults) or `factory`.
 #[tauri::command]
-pub async fn apply_profile(slot: String) -> Result<(), String> {
+pub async fn apply_profile(slot: String) -> Result<String, String> {
     if !valid_profile_target(&slot) {
         return Err("Unknown profile".to_string());
     }
-    post_to_pal("/api/profiles/apply", &[("slot", slot.as_str())]).await
+    post_to_pal(
+        "/api/profiles/apply",
+        &[("slot", slot.as_str())],
+        PAL_TIMEOUT_S,
+    )
+    .await
 }
 
 /// Saves the Pal's current settings into a slot, optionally renaming it.
 #[tauri::command]
-pub async fn save_profile(slot: u8, name: String) -> Result<(), String> {
+pub async fn save_profile(slot: u8, name: String) -> Result<String, String> {
     if slot >= PROFILE_SLOTS {
         return Err("Unknown profile".to_string());
     }
@@ -1182,30 +1237,52 @@ pub async fn save_profile(slot: u8, name: String) -> Result<(), String> {
     post_to_pal(
         "/api/profiles/save",
         &[("slot", slot.as_str()), ("name", name.as_str())],
+        PAL_TIMEOUT_S,
     )
     .await
 }
 
 /// Marks a saved profile as "my defaults".
 #[tauri::command]
-pub async fn set_default_profile(slot: u8) -> Result<(), String> {
+pub async fn set_default_profile(slot: u8) -> Result<String, String> {
     if slot >= PROFILE_SLOTS {
         return Err("Unknown profile".to_string());
     }
     let slot = slot.to_string();
-    post_to_pal("/api/profiles/default", &[("slot", slot.as_str())]).await
+    post_to_pal(
+        "/api/profiles/default",
+        &[("slot", slot.as_str())],
+        PAL_TIMEOUT_S,
+    )
+    .await
 }
 
-/// Shows a one-time friend code on the Pal's eyes for another Pal to use.
+/// Deletes a saved profile.
 #[tauri::command]
-pub async fn show_friend_code() -> Result<(), String> {
-    post_to_pal("/api/friends/code", &[]).await
+pub async fn delete_profile(slot: u8) -> Result<String, String> {
+    if slot >= PROFILE_SLOTS {
+        return Err("Unknown profile".to_string());
+    }
+    let slot = slot.to_string();
+    post_to_pal(
+        "/api/profiles/delete",
+        &[("slot", slot.as_str())],
+        PAL_TIMEOUT_S,
+    )
+    .await
+}
+
+/// Shows a one-time friend code (and the Pal's short id) on the Pal's eyes
+/// for another Pal to use.
+#[tauri::command]
+pub async fn show_friend_code() -> Result<String, String> {
+    post_to_pal("/api/friends/code", &[], PAL_TIMEOUT_S).await
 }
 
 /// Makes the paired Pal and another Pal friends, using the code the other
 /// Pal shows.
 #[tauri::command]
-pub async fn add_pal_friend(id: String, code: String) -> Result<(), String> {
+pub async fn add_pal_friend(id: String, code: String) -> Result<String, String> {
     let code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
     if !valid_pal_id(&id) {
         return Err("Choose a Pal first".to_string());
@@ -1216,21 +1293,28 @@ pub async fn add_pal_friend(id: String, code: String) -> Result<(), String> {
     post_to_pal(
         "/api/friends/add",
         &[("id", id.as_str()), ("code", code.as_str())],
+        ADD_FRIEND_TIMEOUT_S,
     )
     .await
 }
 
 #[tauri::command]
-pub async fn remove_pal_friend(id: String) -> Result<(), String> {
+pub async fn remove_pal_friend(id: String) -> Result<String, String> {
     if !valid_pal_id(&id) {
         return Err("Unknown friend".to_string());
     }
-    post_to_pal("/api/friends/remove", &[("id", id.as_str())]).await
+    // The Pal sends its goodbye a few times before it answers: a little longer.
+    post_to_pal(
+        "/api/friends/remove",
+        &[("id", id.as_str())],
+        PAL_TIMEOUT_S + 2,
+    )
+    .await
 }
 
 /// Sends a message to a friend Pal's eyes (up to 120 characters).
 #[tauri::command]
-pub async fn send_pal_message(to: String, text: String) -> Result<(), String> {
+pub async fn send_pal_message(to: String, text: String) -> Result<String, String> {
     let text: String = text.trim().chars().take(120).collect();
     if !valid_pal_id(&to) {
         return Err("Choose a friend first".to_string());
@@ -1241,17 +1325,18 @@ pub async fn send_pal_message(to: String, text: String) -> Result<(), String> {
     post_to_pal(
         "/api/pals/message",
         &[("to", to.as_str()), ("text", text.as_str())],
+        PAL_TIMEOUT_S,
     )
     .await
 }
 
 /// Asks a nearby friend Pal to play now (both need CubiCare on).
 #[tauri::command]
-pub async fn invite_pal_play(to: String) -> Result<(), String> {
+pub async fn invite_pal_play(to: String) -> Result<String, String> {
     if !valid_pal_id(&to) {
         return Err("Choose a friend first".to_string());
     }
-    post_to_pal("/api/pals/play", &[("to", to.as_str())]).await
+    post_to_pal("/api/pals/play", &[("to", to.as_str())], PAL_TIMEOUT_S).await
 }
 
 #[tauri::command]
@@ -1344,6 +1429,24 @@ mod tests {
         ] {
             assert_eq!(describe_device_error(409, body), BUSY_MSG);
         }
+        // The CubiCare, profile and friend endpoints: the Pal's own 409 reason.
+        for msg in [
+            "CubiCare is off",
+            "Cubi isn't in range right now (or is asleep for the night)",
+            "Not hungry right now",
+            "Remove a friend first (up to 8)",
+        ] {
+            let body = format!(r#"{{"ok":false,"msg":"{msg}"}}"#);
+            assert_eq!(describe_pal_error(409, &body), msg);
+        }
+        // ...and the timer text only when a 409 comes with no reason at all.
+        assert_eq!(describe_pal_error(409, ""), BUSY_MSG);
+        assert_eq!(
+            describe_pal_error(403, r#"{"ok":false,"msg":"Wrong friend code"}"#),
+            "Wrong friend code"
+        );
+        assert!(describe_pal_error(401, "{}").contains("pair it again"));
+        assert_eq!(body_message(r#"{"ok":true,"msg":"Yum!"}"#), "Yum!");
         // Otherwise the Pal's own reason, without the HTTP code.
         assert_eq!(
             describe_device_error(400, r#"{"ok":false,"msg":"Unknown skin"}"#),
@@ -1422,8 +1525,8 @@ mod tests {
     #[test]
     fn pals_read_the_firmware_contract() {
         let state = serde_json::json!({"pals":{"on":true,"running":true,"greet":true,"focus":true,"channel":6,
-            "quietFor":"Bob","code":"","nearby":[{"id":"a0b1c2d3e4f5","bucket":"desk","rssi":-44,"friend":true,"name":"Bob"}],
-            "friends":[{"id":"a0b1c2d3e4f5","name":"Bob","near":"desk","care":true,"focus":false}],
+            "quietFor":"Bob","me":"3f9a","code":"123456","codeSec":90,"codeLost":"","nearby":[{"id":"a0b1c2d3e4f5","bucket":"desk","rssi":-44,"friend":true,"name":"Bob"}],
+            "friends":[{"id":"a0b1c2d3e4f5","name":"Cubi","label":"Cubi (c2d3)","near":"desk","care":true,"focus":false}],
             "outbox":{"to":"a0b1c2d3e4f5","status":"delivered"}}});
         let p = parse_pals(&state).unwrap();
         assert!(p.on && p.running);
@@ -1431,6 +1534,12 @@ mod tests {
         assert_eq!(p.quiet_for, "Bob");
         assert_eq!(p.nearby[0].bucket, "desk");
         assert_eq!(p.friends[0].near, "desk");
+        assert_eq!(p.friends[0].label, "Cubi (c2d3)");
+        assert_eq!(
+            (p.me.as_str(), p.code.as_str(), p.code_sec),
+            ("3f9a", "123456", 90)
+        );
+        assert_eq!(p.code_lost, "");
         assert_eq!(p.outbox.unwrap().status, "delivered");
         let none = parse_pals(&serde_json::json!({"pals":{"outbox":null}})).unwrap();
         assert!(none.outbox.is_none() && none.friends.is_empty());
