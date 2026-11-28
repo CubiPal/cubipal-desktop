@@ -23,6 +23,21 @@ interface DeviceState {
   legacy_pairing?: boolean;
   // CubiCare; absent on firmware without it.
   care?: CareState | null;
+  // Saved settings profiles; absent on firmware without them.
+  profile?: ProfilesState | null;
+}
+
+interface ProfileSlot {
+  slot: number;
+  name: string;
+  empty: boolean;
+}
+
+interface ProfilesState {
+  active: number;
+  def: number;
+  modified: boolean;
+  slots: ProfileSlot[];
 }
 
 interface CareState {
@@ -143,6 +158,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupFocusModal();
   setupActionButtons();
   setupCareCard();
+  setupProfilesCard();
   setupCalendarTab();
   setupRemindersTab();
   setupTrayListeners();
@@ -268,6 +284,7 @@ async function refreshDeviceStatus() {
       }
 
       renderCare(dev.care ?? null);
+      renderProfiles(dev.profile ?? null);
 
       pill.className = "status-pill online";
       pillText.textContent = "Online";
@@ -299,6 +316,7 @@ async function refreshDeviceStatus() {
       }
 
       renderCare(null);
+      renderProfiles(null);
 
       pill.className = "status-pill offline";
       pillText.textContent = "Offline";
@@ -311,6 +329,7 @@ async function refreshDeviceStatus() {
       lastFirmwareCheckAt = 0; // re-check as soon as the Pal is back
       currentDeviceIp = null;
       renderCare(null);
+      renderProfiles(null);
       nameEl.textContent = "No CubiPal Paired";
       subtitleEl.textContent = "Click Scan Network to find your Pal on this Wi-Fi, then use the show-code gesture to get its pairing code.";
       ipEl.textContent = "Not connected";
@@ -526,6 +545,65 @@ function setupCareCard() {
       }
     });
   });
+}
+
+// Shows the Profiles card, or hides it when the Pal is offline or its
+// firmware has no profiles. The dropdown is left alone while it has focus.
+function renderProfiles(profiles: ProfilesState | null) {
+  const card = document.getElementById("profiles-card");
+  const select = document.getElementById("profile-select") as HTMLSelectElement | null;
+  const status = document.getElementById("profile-status");
+  if (!card || !select || !status) return;
+  card.classList.toggle("hidden", !profiles);
+  if (!profiles) return;
+  if (document.activeElement !== select) {
+    const keep = select.value !== "" ? select.value : String(Math.max(profiles.active, 0));
+    select.replaceChildren(
+      ...profiles.slots.map((s) => {
+        const o = document.createElement("option");
+        o.value = String(s.slot);
+        o.textContent = `${s.slot + 1}. ${s.empty ? "(empty)" : s.name}${s.slot === profiles.def ? " (my defaults)" : ""}`;
+        return o;
+      }),
+    );
+    select.value = keep;
+  }
+  const active = profiles.slots.find((s) => s.slot === profiles.active);
+  status.textContent = active
+    ? `Using ${active.name}${profiles.modified ? " (changed since)" : ""}`
+    : "Save your Pal's settings and switch between them.";
+}
+
+function setupProfilesCard() {
+  const select = document.getElementById("profile-select") as HTMLSelectElement | null;
+  const nameEl = document.getElementById("profile-name") as HTMLInputElement | null;
+  const errorEl = document.getElementById("profile-error");
+  const run = async (btnId: string, call: () => Promise<unknown>) => {
+    const btn = document.getElementById(btnId) as HTMLButtonElement | null;
+    btn?.addEventListener("click", async () => {
+      errorEl?.classList.add("hidden");
+      btn.disabled = true;
+      try {
+        await call();
+      } catch (e) {
+        if (errorEl) {
+          errorEl.textContent = `${e}`;
+          errorEl.classList.remove("hidden");
+        }
+      } finally {
+        btn.disabled = false;
+        await refreshDeviceStatus();
+      }
+    });
+  };
+  const slot = () => Number(select?.value ?? 0);
+  run("btn-profile-apply", () => invoke("apply_profile", { slot: String(slot()) }));
+  run("btn-profile-save", async () => {
+    await invoke("save_profile", { slot: slot(), name: nameEl?.value ?? "" });
+    if (nameEl) nameEl.value = "";
+  });
+  run("btn-profile-default", () => invoke("set_default_profile", { slot: slot() }));
+  run("btn-profile-restore", () => invoke("apply_profile", { slot: "default" }));
 }
 
 function setupPairingModal() {

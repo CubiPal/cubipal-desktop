@@ -738,6 +738,26 @@ body {
   white-space: nowrap;
 }
 
+/* Profiles card */
+.profile-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.profile-row select,
+.profile-row input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+
 /* CubiCare card */
 .care-needs {
   display: grid;

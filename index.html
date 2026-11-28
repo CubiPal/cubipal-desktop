@@ -139,6 +139,27 @@
             </div>
           </div>
 
+          <!-- Saved settings profiles, kept on the Pal -->
+          <div class="card profiles-card hidden" id="profiles-card">
+            <div class="toggle-label">
+              <strong>Profiles</strong>
+              <p class="text-muted text-xs" id="profile-status">Save your Pal's settings and switch between them.</p>
+            </div>
+            <div class="profile-row">
+              <select id="profile-select" class="skin-select" aria-label="Profile"></select>
+              <button class="btn btn-primary text-xs" id="btn-profile-apply">Apply</button>
+            </div>
+            <div class="profile-row">
+              <input id="profile-name" type="text" maxlength="20" placeholder="Name, e.g. Focus days" aria-label="Profile name" />
+              <button class="btn btn-secondary text-xs btn-nowrap" id="btn-profile-save">Save current settings here</button>
+            </div>
+            <div class="care-actions">
+              <button class="btn btn-secondary text-xs" id="btn-profile-default">Make it my defaults</button>
+              <button class="btn btn-secondary text-xs" id="btn-profile-restore">Restore my defaults</button>
+            </div>
+            <div class="error-msg hidden" id="profile-error" role="alert"></div>
+          </div>
+
           <!-- CubiCare: the Pal's optional virtual-pet mode -->
           <div class="card care-card hidden" id="care-card">
             <label class="toggle-row">

@@ -58,6 +58,42 @@ pub struct CareState {
     pub grumpy: bool,
 }
 
+/// One saved settings profile slot (`"profile"` in `/api/state`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ProfileSlot {
+    pub slot: u8,
+    pub name: String,
+    pub empty: bool,
+}
+
+/// The Pal's saved settings profiles.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ProfilesState {
+    /// Slot last saved or applied, -1 for none.
+    pub active: i8,
+    /// Slot marked as "my defaults", -1 for none.
+    pub def: i8,
+    /// Settings changed since the active profile was saved or applied.
+    pub modified: bool,
+    pub slots: Vec<ProfileSlot>,
+}
+
+impl Default for ProfilesState {
+    fn default() -> Self {
+        ProfilesState {
+            active: -1,
+            def: -1,
+            modified: false,
+            slots: Vec::new(),
+        }
+    }
+}
+
+/// How many profile slots the Pal has.
+const PROFILE_SLOTS: u8 = 4;
+
 /// The care actions the Pal accepts on `POST /api/care`.
 const CARE_ACTIONS: [&str; 4] = ["feed", "play", "pet", "nap"];
 
@@ -89,6 +125,9 @@ pub struct DeviceState {
     /// CubiCare; None on firmware without it.
     #[serde(default)]
     pub care: Option<CareState>,
+    /// Saved settings profiles; None on firmware without them.
+    #[serde(default)]
+    pub profile: Option<ProfilesState>,
 }
 
 impl DeviceState {
@@ -112,6 +151,7 @@ impl DeviceState {
             problem,
             legacy_pairing: false,
             care: None,
+            profile: None,
         }
     }
 }
@@ -938,6 +978,7 @@ pub async fn get_paired_device() -> Result<Option<DeviceState>, String> {
         problem: None,
         legacy_pairing: target.legacy,
         care: parse_care(&val),
+        profile: parse_profiles(&val),
     }))
 }
 
@@ -998,6 +1039,22 @@ fn parse_care(state: &serde_json::Value) -> Option<CareState> {
         .and_then(|c| serde_json::from_value(c.clone()).ok())
 }
 
+/// The `"profile"` object of `/api/state`, if the firmware has profiles.
+fn parse_profiles(state: &serde_json::Value) -> Option<ProfilesState> {
+    state
+        .get("profile")
+        .filter(|p| p.is_object())
+        .and_then(|p| serde_json::from_value(p.clone()).ok())
+}
+
+/// `0`..`3`, `default` or `factory`, as the Pal's profile endpoints take it.
+fn valid_profile_target(target: &str) -> bool {
+    matches!(target, "default" | "factory")
+        || target
+            .parse::<u8>()
+            .is_ok_and(|n| n < PROFILE_SLOTS && target.len() == 1)
+}
+
 /// POSTs a form to the paired Pal and maps its errors for the UI.
 async fn post_to_pal(path: &str, form: &[(&str, &str)]) -> Result<(), String> {
     let target = paired_target().await?;
@@ -1033,6 +1090,40 @@ pub async fn care_action(action: String) -> Result<(), String> {
         return Err("Unknown care action".to_string());
     }
     post_to_pal("/api/care", &[("act", action.as_str())]).await
+}
+
+/// Applies a saved profile: `0`..`3`, `default` (my defaults) or `factory`.
+#[tauri::command]
+pub async fn apply_profile(slot: String) -> Result<(), String> {
+    if !valid_profile_target(&slot) {
+        return Err("Unknown profile".to_string());
+    }
+    post_to_pal("/api/profiles/apply", &[("slot", slot.as_str())]).await
+}
+
+/// Saves the Pal's current settings into a slot, optionally renaming it.
+#[tauri::command]
+pub async fn save_profile(slot: u8, name: String) -> Result<(), String> {
+    if slot >= PROFILE_SLOTS {
+        return Err("Unknown profile".to_string());
+    }
+    let name: String = name.trim().chars().take(20).collect();
+    let slot = slot.to_string();
+    post_to_pal(
+        "/api/profiles/save",
+        &[("slot", slot.as_str()), ("name", name.as_str())],
+    )
+    .await
+}
+
+/// Marks a saved profile as "my defaults".
+#[tauri::command]
+pub async fn set_default_profile(slot: u8) -> Result<(), String> {
+    if slot >= PROFILE_SLOTS {
+        return Err("Unknown profile".to_string());
+    }
+    let slot = slot.to_string();
+    post_to_pal("/api/profiles/default", &[("slot", slot.as_str())]).await
 }
 
 #[tauri::command]
@@ -1169,6 +1260,35 @@ mod tests {
             parse_care(&serde_json::json!({"care":{"on":false}})),
             Some(CareState::default())
         );
+    }
+
+    #[test]
+    fn profiles_read_the_firmware_contract() {
+        let state = serde_json::json!({"profile":{"active":1,"def":0,"modified":true,"slots":[
+            {"slot":0,"name":"Focus days","empty":false},
+            {"slot":1,"name":"Quiet","empty":false},
+            {"slot":2,"name":"","empty":true},
+            {"slot":3,"name":"","empty":true}]}});
+        let p = parse_profiles(&state).unwrap();
+        assert_eq!((p.active, p.def, p.modified), (1, 0, true));
+        assert_eq!(p.slots.len(), 4);
+        assert_eq!(p.slots[0].name, "Focus days");
+        assert!(p.slots[3].empty);
+        assert_eq!(parse_profiles(&serde_json::json!({})), None);
+        assert_eq!(
+            parse_profiles(&serde_json::json!({"profile":{}})),
+            Some(ProfilesState::default())
+        );
+    }
+
+    #[test]
+    fn profile_targets_are_checked() {
+        for ok in ["0", "3", "default", "factory"] {
+            assert!(valid_profile_target(ok), "{ok}");
+        }
+        for bad in ["4", "-1", "01", "", "all", "1&x=2"] {
+            assert!(!valid_profile_target(bad), "{bad}");
+        }
     }
 
     fn identified(id: &str) -> Probe {
