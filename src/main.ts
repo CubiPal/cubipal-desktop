@@ -25,6 +25,37 @@ interface DeviceState {
   care?: CareState | null;
   // Saved settings profiles; absent on firmware without them.
   profile?: ProfilesState | null;
+  // Other Pals and friends; absent on firmware without PalLink.
+  pals?: PalsState | null;
+}
+
+interface NearbyPal {
+  id: string;
+  bucket: string;
+  rssi: number;
+  friend: boolean;
+  name: string;
+}
+
+interface PalFriend {
+  id: string;
+  name: string;
+  near: string;
+  care: boolean;
+  focus: boolean;
+}
+
+interface PalsState {
+  on: boolean;
+  running: boolean;
+  greet: boolean;
+  focus: boolean;
+  channel: number;
+  quietFor: string;
+  code: string;
+  nearby: NearbyPal[];
+  friends: PalFriend[];
+  outbox: { to: string; status: string } | null;
 }
 
 interface ProfileSlot {
@@ -159,6 +190,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupActionButtons();
   setupCareCard();
   setupProfilesCard();
+  setupPalsCard();
   setupCalendarTab();
   setupRemindersTab();
   setupTrayListeners();
@@ -285,6 +317,7 @@ async function refreshDeviceStatus() {
 
       renderCare(dev.care ?? null);
       renderProfiles(dev.profile ?? null);
+      renderPals(dev.pals ?? null);
 
       pill.className = "status-pill online";
       pillText.textContent = "Online";
@@ -317,6 +350,7 @@ async function refreshDeviceStatus() {
 
       renderCare(null);
       renderProfiles(null);
+      renderPals(null);
 
       pill.className = "status-pill offline";
       pillText.textContent = "Offline";
@@ -330,6 +364,7 @@ async function refreshDeviceStatus() {
       currentDeviceIp = null;
       renderCare(null);
       renderProfiles(null);
+      renderPals(null);
       nameEl.textContent = "No CubiPal Paired";
       subtitleEl.textContent = "Click Scan Network to find your Pal on this Wi-Fi, then use the show-code gesture to get its pairing code.";
       ipEl.textContent = "Not connected";
@@ -604,6 +639,111 @@ function setupProfilesCard() {
   });
   run("btn-profile-default", () => invoke("set_default_profile", { slot: slot() }));
   run("btn-profile-restore", () => invoke("apply_profile", { slot: "default" }));
+}
+
+const NEAR_TEXT: Record<string, string> = {
+  desk: "at your desk",
+  nearby: "nearby",
+  far: "far away",
+  away: "not around",
+};
+
+// Refills a dropdown unless the user is in it, keeping the chosen value.
+function fillSelect(select: HTMLSelectElement, items: { value: string; label: string }[]) {
+  if (document.activeElement === select) return;
+  const keep = select.value;
+  select.replaceChildren(
+    ...items.map((i) => {
+      const o = document.createElement("option");
+      o.value = i.value;
+      o.textContent = i.label;
+      return o;
+    }),
+  );
+  if (items.some((i) => i.value === keep)) select.value = keep;
+}
+
+// Shows the Friends card, or hides it when the Pal is offline or its
+// firmware has no PalLink.
+function renderPals(pals: PalsState | null) {
+  const card = document.getElementById("pals-card");
+  const status = document.getElementById("pals-status");
+  const list = document.getElementById("pals-friends");
+  const to = document.getElementById("pals-to") as HTMLSelectElement | null;
+  const add = document.getElementById("pals-add") as HTMLSelectElement | null;
+  if (!card || !status || !list || !to || !add) return;
+  card.classList.toggle("hidden", !pals);
+  if (!pals) return;
+  const parts: string[] = [];
+  if (!pals.on) parts.push("Talking to other Pals is off (turn it on in Open Web Control)");
+  else if (!pals.running) parts.push("Waiting for WiFi");
+  else parts.push(pals.nearby.length ? `${pals.nearby.length} Pal(s) around` : "No other Pals heard");
+  if (pals.quietFor) parts.push(`Quiet while ${pals.quietFor} is focusing`);
+  if (pals.code) parts.push(`My friend code: ${pals.code.slice(0, 3)} ${pals.code.slice(3)}`);
+  if (pals.outbox) parts.push(`Last message: ${pals.outbox.status}`);
+  status.textContent = parts.join(". ");
+
+  list.replaceChildren(
+    ...pals.friends.map((f) => {
+      const li = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = `${f.name}: ${NEAR_TEXT[f.near] ?? f.near}${f.focus ? ", focusing" : ""}`;
+      const remove = document.createElement("button");
+      remove.className = "btn btn-secondary text-xs";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => runPalsCall(remove, () => invoke("remove_pal_friend", { id: f.id })));
+      li.append(label, remove);
+      return li;
+    }),
+  );
+  fillSelect(
+    to,
+    pals.friends.map((f) => ({ value: f.id, label: f.name })),
+  );
+  fillSelect(
+    add,
+    pals.nearby
+      .filter((n) => !n.friend)
+      .map((n) => ({ value: n.id, label: `Pal ${n.id.slice(-4)} (${NEAR_TEXT[n.bucket] ?? n.bucket})` })),
+  );
+}
+
+async function runPalsCall(btn: HTMLButtonElement, call: () => Promise<unknown>) {
+  const errorEl = document.getElementById("pals-error");
+  errorEl?.classList.add("hidden");
+  btn.disabled = true;
+  try {
+    await call();
+  } catch (e) {
+    if (errorEl) {
+      errorEl.textContent = `${e}`;
+      errorEl.classList.remove("hidden");
+    }
+  } finally {
+    btn.disabled = false;
+    await refreshDeviceStatus();
+  }
+}
+
+function setupPalsCard() {
+  const to = document.getElementById("pals-to") as HTMLSelectElement | null;
+  const add = document.getElementById("pals-add") as HTMLSelectElement | null;
+  const message = document.getElementById("pals-message") as HTMLInputElement | null;
+  const code = document.getElementById("pals-code") as HTMLInputElement | null;
+  const bind = (id: string, call: () => Promise<unknown>) => {
+    const btn = document.getElementById(id) as HTMLButtonElement | null;
+    btn?.addEventListener("click", () => runPalsCall(btn, call));
+  };
+  bind("btn-pals-send", async () => {
+    await invoke("send_pal_message", { to: to?.value ?? "", text: message?.value ?? "" });
+    if (message) message.value = "";
+  });
+  bind("btn-pals-play", () => invoke("invite_pal_play", { to: to?.value ?? "" }));
+  bind("btn-pals-add", async () => {
+    await invoke("add_pal_friend", { id: add?.value ?? "", code: code?.value ?? "" });
+    if (code) code.value = "";
+  });
+  bind("btn-pals-code", () => invoke("show_friend_code"));
 }
 
 function setupPairingModal() {

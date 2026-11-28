@@ -160,6 +160,32 @@
             <div class="error-msg hidden" id="profile-error" role="alert"></div>
           </div>
 
+          <!-- Other Pals on the WiFi and friends (ESP-NOW) -->
+          <div class="card pals-card hidden" id="pals-card">
+            <div class="toggle-label">
+              <strong>Friends</strong>
+              <p class="text-muted text-xs" id="pals-status">Pals on the same WiFi notice each other.</p>
+            </div>
+            <ul class="pals-list" id="pals-friends"></ul>
+            <div class="profile-row">
+              <select id="pals-to" aria-label="Friend"></select>
+              <button class="btn btn-secondary text-xs" id="btn-pals-play">Play together</button>
+            </div>
+            <div class="profile-row">
+              <input id="pals-message" type="text" maxlength="120" placeholder="Message for your friend's Pal" aria-label="Message for a friend" />
+              <button class="btn btn-primary text-xs" id="btn-pals-send">Send</button>
+            </div>
+            <div class="profile-row">
+              <select id="pals-add" aria-label="Pal to add as a friend"></select>
+              <input id="pals-code" type="text" inputmode="numeric" maxlength="7" placeholder="Their code" aria-label="Their friend code" />
+              <button class="btn btn-secondary text-xs btn-nowrap" id="btn-pals-add">Add friend</button>
+            </div>
+            <div class="care-actions">
+              <button class="btn btn-secondary text-xs" id="btn-pals-code">Show my friend code</button>
+            </div>
+            <div class="error-msg hidden" id="pals-error" role="alert"></div>
+          </div>
+
           <!-- CubiCare: the Pal's optional virtual-pet mode -->
           <div class="card care-card hidden" id="care-card">
             <label class="toggle-row">

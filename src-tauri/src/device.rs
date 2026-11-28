@@ -91,6 +91,58 @@ impl Default for ProfilesState {
     }
 }
 
+/// Another Pal heard over ESP-NOW (`"pals"."nearby"` in `/api/state`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct NearbyPal {
+    pub id: String,
+    /// "desk", "nearby" or "far".
+    pub bucket: String,
+    pub rssi: i32,
+    pub friend: bool,
+    pub name: String,
+}
+
+/// A friend Pal (`"pals"."friends"`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PalFriend {
+    pub id: String,
+    pub name: String,
+    /// "desk", "nearby", "far" or "away".
+    pub near: String,
+    pub care: bool,
+    pub focus: bool,
+}
+
+/// The last message sent to a friend.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PalOutbox {
+    pub to: String,
+    /// "sending", "delivered", "busy", "bedtime" or "failed".
+    pub status: String,
+}
+
+/// Other Pals on the WiFi (`"pals"` in `/api/state`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PalsState {
+    pub on: bool,
+    pub running: bool,
+    pub greet: bool,
+    pub focus: bool,
+    pub channel: u8,
+    /// Name of the nearby friend whose focus keeps this Pal quiet.
+    #[serde(rename = "quietFor")]
+    pub quiet_for: String,
+    /// The one-time friend code being shown, if any.
+    pub code: String,
+    pub nearby: Vec<NearbyPal>,
+    pub friends: Vec<PalFriend>,
+    pub outbox: Option<PalOutbox>,
+}
+
 /// How many profile slots the Pal has.
 const PROFILE_SLOTS: u8 = 4;
 
@@ -128,6 +180,9 @@ pub struct DeviceState {
     /// Saved settings profiles; None on firmware without them.
     #[serde(default)]
     pub profile: Option<ProfilesState>,
+    /// Other Pals and friends; None on firmware without PalLink.
+    #[serde(default)]
+    pub pals: Option<PalsState>,
 }
 
 impl DeviceState {
@@ -152,6 +207,7 @@ impl DeviceState {
             legacy_pairing: false,
             care: None,
             profile: None,
+            pals: None,
         }
     }
 }
@@ -979,6 +1035,7 @@ pub async fn get_paired_device() -> Result<Option<DeviceState>, String> {
         legacy_pairing: target.legacy,
         care: parse_care(&val),
         profile: parse_profiles(&val),
+        pals: parse_pals(&val),
     }))
 }
 
@@ -1045,6 +1102,19 @@ fn parse_profiles(state: &serde_json::Value) -> Option<ProfilesState> {
         .get("profile")
         .filter(|p| p.is_object())
         .and_then(|p| serde_json::from_value(p.clone()).ok())
+}
+
+/// The `"pals"` object of `/api/state`, if the firmware has PalLink.
+fn parse_pals(state: &serde_json::Value) -> Option<PalsState> {
+    state
+        .get("pals")
+        .filter(|p| p.is_object())
+        .and_then(|p| serde_json::from_value(p.clone()).ok())
+}
+
+/// A Pal id: 12 hex digits.
+fn valid_pal_id(id: &str) -> bool {
+    id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// `0`..`3`, `default` or `factory`, as the Pal's profile endpoints take it.
@@ -1124,6 +1194,64 @@ pub async fn set_default_profile(slot: u8) -> Result<(), String> {
     }
     let slot = slot.to_string();
     post_to_pal("/api/profiles/default", &[("slot", slot.as_str())]).await
+}
+
+/// Shows a one-time friend code on the Pal's eyes for another Pal to use.
+#[tauri::command]
+pub async fn show_friend_code() -> Result<(), String> {
+    post_to_pal("/api/friends/code", &[]).await
+}
+
+/// Makes the paired Pal and another Pal friends, using the code the other
+/// Pal shows.
+#[tauri::command]
+pub async fn add_pal_friend(id: String, code: String) -> Result<(), String> {
+    let code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+    if !valid_pal_id(&id) {
+        return Err("Choose a Pal first".to_string());
+    }
+    if code.len() != 6 {
+        return Err("The friend code has 6 digits".to_string());
+    }
+    post_to_pal(
+        "/api/friends/add",
+        &[("id", id.as_str()), ("code", code.as_str())],
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_pal_friend(id: String) -> Result<(), String> {
+    if !valid_pal_id(&id) {
+        return Err("Unknown friend".to_string());
+    }
+    post_to_pal("/api/friends/remove", &[("id", id.as_str())]).await
+}
+
+/// Sends a message to a friend Pal's eyes (up to 120 characters).
+#[tauri::command]
+pub async fn send_pal_message(to: String, text: String) -> Result<(), String> {
+    let text: String = text.trim().chars().take(120).collect();
+    if !valid_pal_id(&to) {
+        return Err("Choose a friend first".to_string());
+    }
+    if text.is_empty() {
+        return Err("Type a message first".to_string());
+    }
+    post_to_pal(
+        "/api/pals/message",
+        &[("to", to.as_str()), ("text", text.as_str())],
+    )
+    .await
+}
+
+/// Asks a nearby friend Pal to play now (both need CubiCare on).
+#[tauri::command]
+pub async fn invite_pal_play(to: String) -> Result<(), String> {
+    if !valid_pal_id(&to) {
+        return Err("Choose a friend first".to_string());
+    }
+    post_to_pal("/api/pals/play", &[("to", to.as_str())]).await
 }
 
 #[tauri::command]
@@ -1289,6 +1417,26 @@ mod tests {
         for bad in ["4", "-1", "01", "", "all", "1&x=2"] {
             assert!(!valid_profile_target(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn pals_read_the_firmware_contract() {
+        let state = serde_json::json!({"pals":{"on":true,"running":true,"greet":true,"focus":true,"channel":6,
+            "quietFor":"Bob","code":"","nearby":[{"id":"a0b1c2d3e4f5","bucket":"desk","rssi":-44,"friend":true,"name":"Bob"}],
+            "friends":[{"id":"a0b1c2d3e4f5","name":"Bob","near":"desk","care":true,"focus":false}],
+            "outbox":{"to":"a0b1c2d3e4f5","status":"delivered"}}});
+        let p = parse_pals(&state).unwrap();
+        assert!(p.on && p.running);
+        assert_eq!(p.channel, 6);
+        assert_eq!(p.quiet_for, "Bob");
+        assert_eq!(p.nearby[0].bucket, "desk");
+        assert_eq!(p.friends[0].near, "desk");
+        assert_eq!(p.outbox.unwrap().status, "delivered");
+        let none = parse_pals(&serde_json::json!({"pals":{"outbox":null}})).unwrap();
+        assert!(none.outbox.is_none() && none.friends.is_empty());
+        assert!(valid_pal_id("a0b1c2d3e4f5"));
+        assert!(!valid_pal_id("a0b1c2d3e4f"));
+        assert!(!valid_pal_id("a0b1c2d3e4f5&x=1"));
     }
 
     fn identified(id: &str) -> Probe {

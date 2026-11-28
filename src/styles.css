@@ -758,6 +758,21 @@ body {
   padding: 4px 6px;
 }
 
+/* Friends card */
+.pals-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 12px;
+}
+
+.pals-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 0;
+}
+
 /* CubiCare card */
 .care-needs {
   display: grid;
