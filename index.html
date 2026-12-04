@@ -3,77 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CubiPal Preferences</title>
+    <title>CubiPal</title>
     <link rel="stylesheet" href="/src/styles.css" />
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <div class="window-shell">
-      <!-- Sidebar / Navigation -->
-      <aside class="sidebar">
-        <div class="brand">
-          <div class="brand-icon">
-            <span class="eye-left">■</span>
-            <span class="eye-right">■</span>
-          </div>
-          <div class="brand-text">
-            <h2>CubiPal</h2>
-            <span class="subtitle">Companion App</span>
-          </div>
-        </div>
+    <!-- The Pal's controls: the same UI as the Pal's own web page (src/pal-ui,
+         copied from the CubiPal firmware repo), filled in by main.ts. -->
+    <div id="pal-ui-mount"></div>
 
-        <nav class="nav-menu">
-          <button class="nav-item active" data-tab="device">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="4" y="4" width="16" height="16" rx="4" />
-              <circle cx="9" cy="10" r="1.5" fill="currentColor" />
-              <circle cx="15" cy="10" r="1.5" fill="currentColor" />
-              <line x1="9" y1="15" x2="15" stroke-linecap="round" />
-            </svg>
-            <span>Device</span>
-          </button>
-          <button class="nav-item" data-tab="calendars">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-            </svg>
-            <span>Calendars</span>
-          </button>
-          <button class="nav-item" data-tab="reminders">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-            </svg>
-            <span>Reminders</span>
-          </button>
-          <button class="nav-item" data-tab="general">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-            <span>General</span>
-          </button>
-        </nav>
-
-        <div class="sidebar-footer">
-          <span class="status-pill offline" id="sidebar-status-pill">
-            <span class="dot"></span>
-            <span id="sidebar-status-text">Disconnected</span>
-          </span>
-        </div>
-      </aside>
-
-      <!-- Main Content Area -->
-      <main class="content-panel">
-        <!-- Tab 1: Device -->
-        <section class="tab-pane active" id="tab-device">
-          <div class="panel-header">
-            <h3>Paired Device</h3>
-            <p>Connect and configure your physical CubiPal desk companion.</p>
-          </div>
-
+    <!-- This app's own cards. main.ts moves each one into the section of the
+         shared UI named by data-to (a data-slot there). -->
+    <div id="app-cards" hidden>
+      <div data-to="home-top">
           <div class="card snooze-banner hidden" id="snooze-banner" role="status">
             <div>
               <strong id="snooze-text">Alerts snoozed</strong>
@@ -82,6 +24,8 @@
             <button class="btn btn-secondary text-xs btn-nowrap" id="btn-resume-alerts">Resume Alerts</button>
           </div>
 
+          </div>
+      <div data-to="home" class="app-stack">
           <div class="card device-card">
             <div class="device-hero">
               <div class="device-avatar">
@@ -95,7 +39,10 @@
                 <p id="device-subtitle" class="text-muted">Click Scan Network to find your Pal on this Wi-Fi, then use the show-code gesture to get its pairing code.</p>
                 <p id="device-notice" class="device-notice text-xs hidden">Update your Pal's firmware for secure pairing.</p>
               </div>
-              <button class="btn btn-secondary btn-nowrap" id="btn-scan">Scan Network</button>
+              <div class="device-side">
+                <span class="status-pill offline" id="sidebar-status-pill"><span class="dot"></span><span id="sidebar-status-text">Disconnected</span></span>
+                <button class="btn btn-secondary btn-nowrap" id="btn-scan">Scan Network</button>
+              </div>
             </div>
 
             <hr class="divider" />
@@ -117,20 +64,7 @@
                 <span class="spec-label">Volume / Mute</span>
                 <span class="spec-value" id="spec-volume">—</span>
               </div>
-              <div class="spec-item">
-                <span class="spec-label">Magnetic Skin</span>
-                <select id="spec-skin" class="skin-select" aria-label="Magnetic skin" style="font-size:12px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-color);border-radius:4px;padding:2px 4px;margin-top:2px;" disabled>
-                  <option value="" disabled selected>&mdash;</option>
-                  <option value="robot">Robot (Default)</option>
-                  <option value="capybara">Capybara</option>
-                  <option value="tiger">Tiger</option>
-                  <option value="puppy">Puppy</option>
-                  <option value="dragon">Dragon</option>
-                  <option value="dinosaur">Dinosaur</option>
-                  <option value="unicorn">Unicorn</option>
-                </select>
-                <div class="error-msg hidden" id="skin-error" role="alert"></div>
-              </div>
+              
             </div>
 
             <div class="device-actions">
@@ -150,42 +84,15 @@
             </div>
           </div>
 
-          <!-- Firmware Update Notification Card (KAN-26) -->
-          <div class="card ota-card hidden" id="ota-card">
-            <div class="flex-between">
-              <div>
-                <strong id="ota-title">Firmware Update Available</strong>
-                <p class="text-muted text-xs" id="ota-desc">A new version is available for your CubiPal.</p>
-              </div>
-              <div class="ota-actions">
-                <button class="btn btn-secondary text-xs hidden" id="btn-ota-notes">What's New</button>
-                <button class="btn btn-primary text-xs hidden" id="btn-ota-recover">Open Recovery Page</button>
-                <button class="btn btn-primary text-xs" id="btn-install-ota">Install Update</button>
-              </div>
-            </div>
-            <div class="ota-progress-container hidden mt-3" id="ota-progress-box">
-              <div class="progress-bar-bg">
-                <div class="progress-bar-fill" id="ota-progress-bar" style="width: 0%"></div>
-              </div>
-              <p class="text-xs text-muted mt-1" id="ota-progress-text">Preparing...</p>
-            </div>
-          </div>
-
           <div class="card info-box">
             <div class="info-icon">💡</div>
             <div class="info-text">
               <strong>Pairing Tip:</strong> The show-code gesture works any time. Touch and hold the touch point (the flat top of its head) for 3 seconds, let go, then hold again for 3 seconds within 5 seconds.
             </div>
           </div>
-        </section>
-
-        <!-- Tab 2: Calendars -->
-        <section class="tab-pane" id="tab-calendars">
-          <div class="panel-header">
-            <h3>Calendar Synchronization</h3>
-            <p>Connect your work or personal calendars to receive meeting countdowns.</p>
-          </div>
-
+        </div>
+      <div data-to="focus" class="app-stack">
+          <h3 class="app-heading">Calendar and reminders <span class="app-tag">This app</span></h3>
           <div class="card space-y-4">
             <div class="account-row">
               <div class="account-info">
@@ -264,16 +171,7 @@
               <p class="text-muted text-xs py-2">No meetings synchronized yet. Connect an account above.</p>
             </div>
           </div>
-        </section>
-
-        <!-- Tab 3: Reminders -->
-        <section class="tab-pane" id="tab-reminders">
-          <div class="panel-header">
-            <h3>Meeting Reminders</h3>
-            <p>Customize countdown lead times and alert sounds on your CubiPal.</p>
-          </div>
-
-          <div class="card">
+        <div class="card">
             <h4>Reminder Timing</h4>
             <p class="text-muted text-sm mb-4">How many minutes prior to meeting start should CubiPal chime?</p>
             <div class="lead-time-options">
@@ -306,15 +204,32 @@
             </div>
             <p class="text-xs mt-2 hidden" id="chime-status" role="status"></p>
           </div>
-        </section>
-
-        <!-- Tab 4: General -->
-        <section class="tab-pane" id="tab-general">
-          <div class="panel-header">
-            <h3>General Settings</h3>
-            <p>Application behavior, startup preferences, and legal information.</p>
+        </div>
+      <div data-to="software" class="app-stack">
+          <!-- Firmware Update Notification Card (KAN-26) -->
+          <div class="card ota-card hidden" id="ota-card">
+            <div class="flex-between">
+              <div>
+                <strong id="ota-title">Firmware Update Available</strong>
+                <p class="text-muted text-xs" id="ota-desc">A new version is available for your CubiPal.</p>
+              </div>
+              <div class="ota-actions">
+                <button class="btn btn-secondary text-xs hidden" id="btn-ota-notes">What's New</button>
+                <button class="btn btn-primary text-xs hidden" id="btn-ota-recover">Open Recovery Page</button>
+                <button class="btn btn-primary text-xs" id="btn-install-ota">Install Update</button>
+              </div>
+            </div>
+            <div class="ota-progress-container hidden mt-3" id="ota-progress-box">
+              <div class="progress-bar-bg">
+                <div class="progress-bar-fill" id="ota-progress-bar" style="width: 0%"></div>
+              </div>
+              <p class="text-xs text-muted mt-1" id="ota-progress-text">Preparing...</p>
+            </div>
           </div>
 
+          </div>
+      <div data-to="settings" class="app-stack">
+          <h3 class="app-heading">This app <span class="app-tag">Desktop app only</span></h3>
           <div class="card">
             <div class="toggle-group">
               <label class="toggle-row">
@@ -349,8 +264,7 @@
               <span>Crafted in California</span>
             </div>
           </div>
-        </section>
-      </main>
+        </div>
     </div>
 
     <!-- Pairing Modal -->

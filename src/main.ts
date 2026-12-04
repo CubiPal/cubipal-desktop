@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import palMarkup from "./pal-ui/pal-ui.html?raw";
+import "./pal-ui/pal-ui.css";
+import { startPalUI, type PalUI } from "./pal-ui/pal-ui.js";
 
 interface DeviceState {
   robot: string;
@@ -120,7 +123,7 @@ let lastFirmwareCheckVersion: string | undefined;
 document.addEventListener("DOMContentLoaded", async () => {
   reportClockFormat();
   setupSnoozeBanner();
-  setupTabs();
+  mountPalUI();
   setupPairingModal();
   setupFocusModal();
   setupActionButtons();
@@ -181,29 +184,65 @@ async function setupSnoozeBanner() {
   }
 }
 
-function setupTabs() {
-  const navItems = document.querySelectorAll<HTMLButtonElement>(".nav-item");
-  const tabPanes = document.querySelectorAll<HTMLElement>(".tab-pane");
+// --------------------------------------------------------------------------
+// The Pal's controls: the shared UI (src/pal-ui, the same page the Pal
+// serves), talking to the Pal through the allow-listed pal_request command.
+// --------------------------------------------------------------------------
 
-  navItems.forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const targetTab = btn.getAttribute("data-tab");
-      if (!targetTab) return;
+interface PalReply {
+  status: number;
+  body: string;
+}
 
-      navItems.forEach((item) => item.classList.remove("active"));
-      tabPanes.forEach((pane) => pane.classList.remove("active"));
-
-      btn.classList.add("active");
-      const activePane = document.getElementById(`tab-${targetTab}`);
-      if (activePane) {
-        activePane.classList.add("active");
+function palCall(method: string, path: string, form: Record<string, string | number>) {
+  const pairs = Object.entries(form).map(([k, v]) => [k, String(v)]);
+  return invoke<PalReply>("pal_request", { method, path, form: pairs }).then(
+    (r) => {
+      let json: unknown = null;
+      try {
+        json = JSON.parse(r.body);
+      } catch {
+        // not JSON: leave it null
       }
+      return { status: r.status, json };
+    },
+    (err) => {
+      throw new Error(String(err));
+    },
+  );
+}
 
-      if (targetTab === "calendars") {
-        await refreshConnectedAccounts();
-        await syncAndPreviewEvents(false);
-      }
-    });
+let palUI: PalUI | null = null;
+
+function mountPalUI() {
+  document.getElementById("pal-ui-mount")!.innerHTML = palMarkup;
+  // Move this app's cards into their sections.
+  document.querySelectorAll<HTMLElement>("#app-cards [data-to]").forEach((card) => {
+    const slot = document.querySelector(`[data-slot="${card.dataset.to}"]`);
+    if (slot) slot.appendChild(card);
+  });
+  palUI = startPalUI(
+    {
+      get: (path) => palCall("GET", path, {}),
+      post: (path, form) => palCall("POST", path, form),
+    },
+    {
+      desktop: true,
+      pollMs: 3000,
+      onlineText: () => currentDeviceIp ?? "",
+      offlineText: "Can't reach your Pal. Check it is plugged in and on this WiFi.",
+      onUnauthorized: () => {
+        refreshDeviceStatus();
+      },
+    },
+  );
+  // The calendar list lives in Focus: refresh it when that section opens.
+  document.getElementById("u_nav")?.addEventListener("click", async (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab;
+    if (tab === "focus") {
+      await refreshConnectedAccounts();
+      await syncAndPreviewEvents(false);
+    }
   });
 }
 
@@ -307,6 +346,8 @@ async function refreshDeviceStatus() {
       btnUnpair.disabled = true;
       if (btnTestChime) btnTestChime.disabled = true;
     }
+    // Paired, unpaired or back online: the Pal's sections catch up now.
+    palUI?.refresh();
   } catch (err) {
     console.error("Failed to query paired device:", err);
   }
