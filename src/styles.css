@@ -1,38 +1,23 @@
 :root {
-  --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --bg-primary: #f8fafc;
-  --bg-sidebar: #f1f5f9;
+  /* The cube theme of the shared Pal UI (src/pal-ui/pal-ui.css), so this
+     app's own cards match the Pal's sections around them. */
+  --font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bg-primary: #eef1ec;
+  --bg-sidebar: #e3eae5;
   --bg-card: #ffffff;
-  --text-main: #0f172a;
+  --text-main: #1d2a2e;
   /* Text colours are WCAG AA (4.5:1 or better) on every background they
-     sit on: card, window, sidebar/modal footer and the tinted cards. */
-  --text-muted: #475569;
-  --border-color: #e2e8f0;
-  --accent-color: #2563eb;
-  --accent-hover: #1d4ed8;
-  --danger-color: #b91c1c;
-  --success-color: #166534;
-  --warning-color: #b45309;
-  --radius-lg: 12px;
-  --radius-md: 8px;
-  --radius-sm: 6px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-primary: #0f172a;
-    --bg-sidebar: #1e293b;
-    --bg-card: #1e293b;
-    --text-main: #f8fafc;
-    --text-muted: #94a3b8;
-    --border-color: #334155;
-    /* White text on the accent (active tab, primary buttons) needs 4.5:1. */
-    --accent-color: #2563eb;
-    --accent-hover: #1d4ed8;
-    --danger-color: #f87171;
-    --success-color: #4ade80;
-    --warning-color: #fbbf24;
-  }
+     sit on. */
+  --text-muted: #4a5a5f;
+  --border-color: #8a979b;
+  --accent-color: #1e6b52;
+  --accent-hover: #134735;
+  --danger-color: #a3362a;
+  --success-color: #1e6b52;
+  --warning-color: #8a5a00;
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 8px;
 }
 
 * {
@@ -45,9 +30,6 @@ body {
   font-family: var(--font-family);
   background-color: var(--bg-primary);
   color: var(--text-main);
-  user-select: none;
-  -webkit-user-select: none;
-  overflow: hidden;
   font-size: 14px;
 }
 
@@ -809,4 +791,81 @@ body {
   height: 100%;
   background: var(--accent-color);
   transition: width 0.3s ease;
+}
+
+/* ---- Cube theme for this app's own cards (inside the shared UI) ---- */
+.app-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.app-heading {
+  font-size: 20px;
+  font-weight: 750;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.app-tag {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #e3eae5;
+}
+#pal-ui-mount .card {
+  background: #ffffff;
+  border: 1.5px solid #1d2a2e;
+  border-radius: 14px;
+  box-shadow: 5px 5px 0 #c9d3cc;
+  padding: 20px;
+  margin: 0;
+}
+#pal-ui-mount .card.mt-4 {
+  margin-top: 0;
+}
+#pal-ui-mount .btn {
+  font: inherit;
+  font-weight: 600;
+  font-size: 15px;
+  border: 1.5px solid #1d2a2e;
+  border-radius: 10px;
+  padding: 10px 16px;
+  min-height: 44px;
+  box-shadow: 0 3px 0 #1d2a2e;
+  background: #ffffff;
+  color: #1d2a2e;
+  cursor: pointer;
+}
+#pal-ui-mount .btn:not(:disabled):active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #1d2a2e;
+}
+#pal-ui-mount .btn-primary {
+  background: #1e6b52;
+  color: #ffffff;
+}
+#pal-ui-mount .btn-primary:not(:disabled):hover {
+  background: #134735;
+}
+#pal-ui-mount .btn-secondary:not(:disabled):hover {
+  background: #e9f5ef;
+}
+#pal-ui-mount .btn-danger {
+  background: #ffffff;
+  color: #a3362a;
+  border-color: #a3362a;
+  box-shadow: 0 3px 0 #a3362a;
+}
+#pal-ui-mount .device-avatar {
+  background: #0e1416;
+  border: 1.5px solid #1d2a2e;
+  color: #7ed3ff;
+}
+.device-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
 }

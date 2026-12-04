@@ -1,0 +1,239 @@
+<!-- CubiPal control UI markup, shared by the Pal's page and the desktop app.
+     pal-ui.js fills it in. Elements marked pal-only show only on the Pal's own
+     page, app-only only in the desktop app; data-slot is where the desktop
+     app puts its own cards (pairing, calendars, app settings). -->
+<div class="pu" id="u_root">
+<header class="cube pu-head">
+<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 36 12 20 21 4 12Z" fill="#7ED3B2" stroke="#1D2A2E" stroke-width="2" stroke-linejoin="round"/><path d="M4 12 20 21 20 38 4 29Z" fill="#1E6B52" stroke="#1D2A2E" stroke-width="2" stroke-linejoin="round"/><path d="M36 12 20 21 20 38 36 29Z" fill="#2FA37A" stroke="#1D2A2E" stroke-width="2" stroke-linejoin="round"/><rect x="9" y="19" width="4" height="5" rx="1" fill="#fff"/><rect x="27" y="19" width="4" height="5" rx="1" fill="#fff"/></svg>
+<div class="col" style="gap:2px"><span class="pu-name" id="u_name">CubiPal</span><span class="sub" id="u_summary"></span></div>
+<span class="chip wide" id="u_online"></span>
+<span class="chip wide" id="u_desk" hidden>You're at the desk</span>
+<span class="grow"></span>
+<button class="key" type="button" id="u_mute">Mute</button>
+</header>
+<div class="pu-toast" id="u_toast" role="status" hidden><span class="grow" id="u_toastText"></span><button type="button" id="u_toastOk" aria-label="Close">OK</button></div>
+<div class="pu-body">
+<nav class="cube pu-nav" id="u_nav" aria-label="Sections"></nav>
+<main class="pu-main">
+
+<div class="pane" data-pane="home">
+<div data-slot="home-top"></div>
+<section class="cube" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:22px">
+<div class="screen eyes" id="u_heroEyes"></div>
+<div class="col grow" style="flex:1 1 220px;gap:8px"><span class="lbl">Right now</span><span style="font-size:26px;font-weight:800" id="u_mood">...</span><p class="sub" id="u_homeLine"></p></div>
+</section>
+<section class="tiles" style="--min:150px;gap:14px" id="u_quick">
+<button class="key go big full" type="button" id="u_qWake" hidden>Wake up</button>
+<button class="key go big" type="button" id="u_qFocus">Focus Timer · 25 minutes</button>
+<button class="key big" type="button" id="u_qMsg">Send a message</button>
+<button class="key big" type="button" id="u_qAwake">Stay awake · 1 hour</button>
+<button class="key big" type="button" id="u_qBed">Bedtime now</button>
+</section>
+<section class="cube" id="u_msgBox" hidden>
+<label class="col"><span class="lbl">Message for the Pal's screen</span><input class="field" id="u_msg" maxlength="120" placeholder="Up to 120 characters"></label>
+<div class="row"><button class="key go" type="button" id="u_msgSend">Send</button><button class="key" type="button" id="u_msgCancel">Cancel</button></div>
+</section>
+<section class="cube" id="u_homeCare" hidden>
+<div class="row"><span class="h2">CubiCare</span><span class="chip warm" id="u_homeCareMood"></span><span class="grow"></span><button class="key" type="button" data-go="care">Open CubiCare</button></div>
+<div class="tiles" style="--min:120px;gap:14px" id="u_homeNeeds"></div>
+</section>
+<div data-slot="home"></div>
+</div>
+
+<div class="pane" data-pane="character" hidden>
+<section class="cube">
+<div class="col" style="gap:4px"><span class="h2">Skin</span><p class="sub">The snap-on shell. It sets the mouth lights, and the personality, sound style and eyes when left on "Skin default".</p></div>
+<div class="tiles" style="--min:100px" id="u_skins"></div>
+</section>
+<section class="cube">
+<div class="col" style="gap:4px"><span class="h2">Personality</span><p class="sub">How your Pal behaves. Tap one: it changes at once.</p></div>
+<div class="tiles" id="u_pers"></div>
+</section>
+<section class="cube">
+<span class="h2">Sound style</span>
+<div class="row" style="align-items:flex-end">
+<label class="col" style="flex:1 1 220px"><span class="lbl">Giggles and greetings</span><select class="field" id="u_voice" aria-label="Sound style"></select></label>
+<button class="key" type="button" id="u_hear">Hear it</button>
+</div>
+<label class="chk"><input type="checkbox" id="u_talk"><span>Chatter: hello, good morning and good night chirps, giggles, and spoken meeting and timer alerts</span></label>
+<p class="sub">Electronic chirps, no words. Picking a style says hello in it. A giggle fit always uses the personality's own giggle.</p>
+</section>
+<section class="cube">
+<div class="col" style="gap:4px"><span class="h2">Eyes</span><p class="sub">Tap one: the eyes change at once.</p></div>
+<div class="tiles" style="--min:130px" id="u_eyes"></div>
+<label class="col"><span class="lbl">Eye height · <span id="u_eyV">0</span></span><input type="range" id="u_ey" min="-10" max="10" step="1" aria-label="Eye height"></label>
+<p class="sub">Moves the eyes up or down to line them up with the face windows.</p>
+</section>
+<section class="cube" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px">
+<label class="col"><span class="lbl">Your name</span><input class="field" id="u_owner" maxlength="20"></label>
+<label class="col"><span class="lbl">Pal's name</span><input class="field" id="u_robot" maxlength="20"></label>
+<button class="key" type="button" id="u_saveNames" style="align-self:end">Save names</button>
+</section>
+</div>
+
+<div class="pane" data-pane="care" hidden>
+<section class="cube care" style="gap:20px">
+<div class="row"><span class="h2" style="font-size:26px">CubiCare</span><span class="chip" id="u_careOnChip">Off</span><span class="grow"></span><label class="chk"><input type="checkbox" id="u_careOn"><span style="font-weight:600">Look after <span class="u-pal">your Pal</span></span></label></div>
+<div class="row" style="gap:22px;align-items:stretch">
+<div class="care-face"><div class="care-eyes" id="u_careEyes"></div><div class="mouth" id="u_careMouth"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span id="u_careMood"></span></div>
+<div class="needs" id="u_careNeeds"></div>
+</div>
+<div class="acts">
+<button class="key" type="button" data-care="feed" style="background:#FDE9C8"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M5 17h24a12 12 0 0 1-24 0Z" fill="#E8A13A" stroke="#1D2A2E" stroke-width="2"/><path d="M13 12c-1-3 1-4 0-7M20 12c-1-3 1-4 0-7" stroke="#1D2A2E" stroke-width="2" fill="none"/></svg>Feed</button>
+<button class="key" type="button" data-care="play" style="background:#DCE8FA"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="13" fill="#3E7BD6" stroke="#1D2A2E" stroke-width="2"/><path d="M7 11 27 23M11 28 23 6" stroke="#fff" stroke-width="2.5"/></svg>Play</button>
+<button class="key" type="button" data-care="pet" style="background:#FADCE8"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M17 29 5 17a6.5 6.5 0 0 1 12-8 6.5 6.5 0 0 1 12 8Z" fill="#D9558B" stroke="#1D2A2E" stroke-width="2" stroke-linejoin="round"/></svg>Cuddle</button>
+<button class="key" type="button" data-care="nap" style="background:#D6EFE3"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M22 5a12 12 0 1 0 8 19A10 10 0 0 1 22 5Z" fill="#2BA37A" stroke="#1D2A2E" stroke-width="2" stroke-linejoin="round"/></svg>Rest</button>
+</div>
+<p class="sub" id="u_careStatus"></p>
+</section>
+<section class="grid">
+<div class="cube"><span class="h2">How it works</span>
+<p class="sub">Tapping is playing, holding its head is a cuddle. The little picture by its eye says what it wants: bowl = food, ball = play, battery = rest, heart = cuddles. Needs drop slowly over the day and pause during bedtime, while it sleeps with nobody at the desk and while it is unplugged. Rest comes back slowly while it sleeps. It never asks for anything during a meeting or a timer, and it never dies or leaves.</p>
+<label class="chk"><input type="checkbox" id="u_careGest"><span>Tap, tap, then hold its head for about a second to turn CubiCare on or off</span></label>
+</div>
+<div class="cube"><span class="h2">Play with a friend</span>
+<p class="sub" id="u_carePlayNote">Make friends with another Pal (in Friends) to play together.</p>
+<div class="row" id="u_carePlayRow" hidden><select class="field" id="u_carePlayTo" aria-label="Friend to play with"></select><button class="key go" type="button" id="u_carePlay">Play together</button></div>
+</div>
+</section>
+</div>
+
+<div class="pane" data-pane="focus" hidden>
+<section class="cube" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:22px">
+<div class="timer" id="u_timer">25 | 00</div>
+<div class="col" style="flex:1 1 280px;gap:12px">
+<div class="row"><span class="h2">Focus Timer</span><span class="chip" id="u_timerState">Ready</span></div>
+<div class="row" id="u_presets"></div>
+<div class="row"><label class="col" style="flex:0 1 130px"><span class="lbl">Minutes</span><input class="field" id="u_tm" type="number" min="1" max="180" value="25" aria-label="Timer minutes"></label><label class="col" style="flex:1 1 180px"><span class="lbl">Label (optional)</span><input class="field" id="u_tlbl" maxlength="20" placeholder="Focus, Standup..."></label></div>
+<div class="row"><button class="key go" type="button" id="u_tStart">Start</button><button class="key" type="button" id="u_tStop">Stop</button></div>
+<label class="chk"><input type="checkbox" id="u_teyes" checked><span>Keep the countdown on the Pal's eyes</span></label>
+</div>
+</section>
+<section class="grid">
+<div class="cube"><span class="h2">Meetings</span>
+<label class="chk"><input type="checkbox" id="u_mq"><span>Quiet during meetings</span></label>
+<p class="sub" id="u_meetLine"></p>
+<span class="chip pal-only" style="align-self:flex-start">Calendar accounts and reminder times are in the desktop app</span>
+</div>
+<div class="cube"><span class="h2">Breaks</span>
+<label class="col"><span class="lbl">Stretch reminder</span><select class="field" id="u_stretch"><option value="0">No reminders</option><option value="30">Every 30 minutes</option><option value="45">Every 45 minutes</option><option value="50">Every 50 minutes</option><option value="60">Every hour</option><option value="90">Every 90 minutes</option></select></label>
+<label class="col"><span class="lbl">When I leave the desk</span><select class="field" id="u_away"><option value="0">Don't sleep early</option><option value="2">Sleep after 2 minutes</option><option value="3">Sleep after 3 minutes</option><option value="5">Sleep after 5 minutes</option><option value="10">Sleep after 10 minutes</option></select></label>
+<p class="sub" id="u_comfortLine"></p>
+<p class="sub">Stretch reminders wait until a meeting or focus timer ends.</p>
+</div>
+</section>
+<div data-slot="focus"></div>
+</div>
+
+<div class="pane" data-pane="sound" hidden>
+<section class="grid">
+<div class="cube"><span class="h2">Sound</span>
+<label class="col"><span class="lbl">Volume · <span id="u_volV">0</span></span><input type="range" id="u_vol" min="0" max="100" step="5" aria-label="Volume"></label>
+<div class="tiles" style="--min:80px;grid-template-columns:repeat(3,minmax(0,1fr))" id="u_levels"></div>
+<p class="sub" id="u_levelHint"></p>
+<button class="key" type="button" id="u_mute2" style="align-self:flex-start">Mute</button>
+</div>
+<div class="cube"><span class="h2">Mouth light</span>
+<label class="chk"><input type="checkbox" id="u_me"><span>Light on</span></label>
+<label class="col"><span class="lbl">Brightness · <span id="u_mbV">0</span>%</span><input type="range" id="u_mb" min="5" max="255" step="5" aria-label="Mouth light brightness"></label>
+<div class="row"><span class="lbl">Color</span><span class="row" id="u_colors" style="gap:8px"></span><input type="color" id="u_mc" aria-label="Your own color" class="dot" style="padding:0"></div>
+<label class="chk"><input type="checkbox" id="u_mnt"><span>Dim at night (9 pm to 7 am, needs the time zone)</span></label>
+</div>
+</section>
+</div>
+
+<div class="pane" data-pane="friends" hidden>
+<section class="cube">
+<div class="row"><span class="h2">Friends</span><span class="chip" id="u_palMe" hidden></span></div>
+<p class="sub" id="u_palStatus"></p>
+<div class="tiles" style="--min:260px;gap:12px" id="u_friends"></div>
+</section>
+<section class="grid">
+<div class="cube"><span class="h2">Add a friend</span>
+<p class="sub">Press "Show my friend code" on the other Pal: its eyes show the code and its short id (such as 3f9a). Pick that Pal here and type the code. The code works for 2 minutes.</p>
+<select class="field" id="u_palAdd" aria-label="Pal nearby"></select>
+<div class="row"><input class="field" id="u_palCode" inputmode="numeric" maxlength="7" placeholder="6-digit code" aria-label="Their friend code"><button class="key go" type="button" id="u_palAddBtn">Add friend</button></div>
+<button class="key" type="button" id="u_palShow" style="align-self:flex-start">Show my friend code</button>
+<p class="sub" id="u_palCodeLine"></p>
+</div>
+<div class="cube"><span class="h2">Other Pals</span>
+<label class="chk"><input type="checkbox" id="u_plo"><span>Talk to other Pals nearby (on the same WiFi channel)</span></label>
+<label class="chk"><input type="checkbox" id="u_plg"><span>Say hello when one comes near</span></label>
+<label class="chk"><input type="checkbox" id="u_plf"><span>Keep quiet while a nearby friend is focusing</span></label>
+<p class="sub">Messages: plain letters, digits and punctuation only. Friends also see when you have a focus timer or a quiet meeting running.</p>
+</div>
+</section>
+</div>
+
+<div class="pane" data-pane="routine" hidden>
+<section class="grid">
+<div class="cube"><span class="h2">Bedtime</span>
+<p class="sub" id="u_bedLine"></p>
+<div class="row"><select class="field" id="u_bh" aria-label="Bedtime length" style="flex:0 1 160px"><option value="8">8 hours</option><option value="10" selected>10 hours</option><option value="12">12 hours</option></select><button class="key go" type="button" id="u_bedStart">Start now</button><button class="key go" type="button" id="u_bedWake" hidden>Wake up</button></div>
+<label class="chk"><input type="checkbox" id="u_son"><span>Every day from</span></label>
+<div class="row"><input class="field" type="time" id="u_sstart" aria-label="Bedtime starts" style="flex:0 1 140px"><span>to</span><input class="field" type="time" id="u_send" aria-label="Bedtime ends" style="flex:0 1 140px"><button class="key" type="button" id="u_saveSched">Save schedule</button></div>
+<p class="sub">During bedtime the screens sleep and ignore touch and sound.</p>
+</div>
+<div class="cube"><span class="h2">Clock and awake</span>
+<p class="sub" id="u_clock"></p>
+<label class="col"><span class="lbl">Time zone</span><select class="field" id="u_tz"></select></label>
+<input class="field" id="u_tzOther" placeholder="Other time zone, e.g. CET-1CEST,M3.5.0,M10.5.0/3" aria-label="Other time zone (POSIX)" autocapitalize="none" hidden>
+<label class="col"><span class="lbl">Clock</span><select class="field" id="u_h12"><option value="1">12-hour clock</option><option value="0">24-hour clock</option></select></label>
+<button class="key" type="button" id="u_saveClock" style="align-self:flex-start">Save clock settings</button>
+<div class="row"><select class="field" id="u_ah" aria-label="Stay awake for" style="flex:0 1 160px"><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="120">2 hours</option></select><button class="key" type="button" id="u_awakeBtn">Stay awake</button></div>
+<p class="sub" id="u_awakeLine"></p>
+</div>
+</section>
+</div>
+
+<div class="pane" data-pane="profiles" hidden>
+<section class="cube" style="gap:14px">
+<div class="row"><span class="h2">Profiles</span><span class="chip" id="u_pfLine"></span></div>
+<div class="tiles" style="--min:140px;gap:12px" id="u_slots"></div>
+<label class="col"><span class="lbl">Name for "Save current settings"</span><input class="field" id="u_pfName" maxlength="20" placeholder="Name, e.g. Focus days"></label>
+<div class="row"><button class="key go" type="button" id="u_pfApply">Apply</button><button class="key" type="button" id="u_pfSave">Save current settings</button><button class="key" type="button" id="u_pfDef">Make it my defaults</button><button class="key" type="button" id="u_pfRestore">Restore my defaults</button><button class="key" type="button" id="u_pfDel">Delete</button><button class="key warn" type="button" id="u_pfFactory">Factory settings</button></div>
+<p class="sub">A profile keeps the personality, eyes, skin, sounds, mouth light, comfort, radar, bedtime and CubiCare settings. It never holds your WiFi, names, paired apps, time zone, clock or eye height.</p>
+</section>
+</div>
+
+<div class="pane" data-pane="settings" hidden>
+<section class="grid">
+<div class="cube"><span class="h2">WiFi and security</span><p class="sub" id="u_wifiLine"></p>
+<div class="row"><button class="key" type="button" id="u_forget">Forget WiFi</button><button class="key pal-only" type="button" id="u_signout">Sign out</button><button class="key" type="button" id="u_unpair">Unpair apps</button><button class="key warn" type="button" id="u_reset">Factory reset</button></div>
+</div>
+<div class="cube"><span class="h2">Presence radar</span>
+<label class="chk"><input type="checkbox" id="u_re"><span>Sense when I'm at the desk</span></label>
+<label class="col"><span class="lbl">Desk range · <span id="u_rdV">0</span> cm</span><input type="range" id="u_rd" min="30" max="600" step="10" aria-label="Desk range in centimetres"></label>
+<p class="sub" id="u_radarLine"></p>
+<p class="sub">The 24 GHz radar senses when you sit down or leave, with no microphone or camera.</p>
+</div>
+<div class="cube"><span class="h2">Smart home</span><p class="sub" id="u_mqttLine"></p>
+<button class="key" type="button" id="u_mqttOpen" style="align-self:flex-start">Set up</button>
+<div class="col" id="u_mqttForm" style="gap:10px" hidden>
+<label class="chk"><input type="checkbox" id="u_mqen"><span>Home Assistant over MQTT</span></label>
+<div class="row"><input class="field" id="u_mqh" placeholder="MQTT server, e.g. 192.168.1.50" aria-label="MQTT server" style="flex:2 1 180px"><input class="field" id="u_mqp" type="number" value="1883" aria-label="MQTT port" style="flex:1 1 80px"></div>
+<div class="row"><input class="field" id="u_mqu" placeholder="User name (optional)" aria-label="MQTT user name"><input class="field" id="u_mqw" type="password" placeholder="Password (optional)" aria-label="MQTT password"></div>
+<label class="chk"><input type="checkbox" id="u_mqwc"><span>Remove the saved password</span></label>
+<div class="row"><button class="key go" type="button" id="u_mqttSave">Save</button><button class="key" type="button" id="u_mqttCancel">Cancel</button></div>
+</div>
+</div>
+<div class="cube"><span class="h2">Software</span><p class="sub" id="u_info"></p>
+<div class="col pal-only" style="gap:10px">
+<input type="file" id="u_fw" accept=".bin" aria-label="Firmware file (.bin)">
+<button class="key" type="button" id="u_upload" style="align-self:flex-start">Upload update (.bin)</button>
+<p class="sub" id="u_upState"></p>
+<p class="sub">The easiest way to update is the CubiPal desktop app. Or upload the <code>cubipal-<span id="u_chip">esp32s3</span>-X.Y.Z.bin</code> file of a release listed at <a href="https://cubipal.com/firmware/latest.json" target="_blank">cubipal.com/firmware/latest.json</a> (not a "-factory" file).</p>
+</div>
+<div data-slot="software"></div>
+</div>
+<div class="cube pal-only"><span class="h2">Desktop app</span>
+<p class="sub">Sync your calendar and run focus timers from your computer's system tray. Free and open source for Windows and macOS.</p>
+<div class="row"><a class="key go" href="https://cubipal.com/desktop.html" target="_blank" style="text-decoration:none">Get the desktop app</a><a class="key" href="https://github.com/CubiPal/cubipal-desktop/releases/latest" target="_blank" style="text-decoration:none">Downloads</a></div>
+</div>
+<div class="full" data-slot="settings"></div>
+</section>
+</div>
+
+</main>
+</div>
+</div>

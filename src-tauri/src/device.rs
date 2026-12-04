@@ -1191,6 +1191,106 @@ const PAL_TIMEOUT_S: u64 = 4;
 /// (2.5 s) and wait for its answer (4 s): about 8.5 s in the worst case.
 const ADD_FRIEND_TIMEOUT_S: u64 = 12;
 
+/// What the shared control UI (src/pal-ui, the same page the Pal serves)
+/// may read through `pal_request`.
+const UI_GET_PATHS: &[&str] = &["/api/state", "/api/options"];
+/// What it may change. Firmware upload, sign-in and pairing are left out:
+/// the app has its own paths for those.
+const UI_POST_PATHS: &[&str] = &[
+    "/api/settings",
+    "/api/care",
+    "/api/timer",
+    "/api/message",
+    "/api/names",
+    "/api/volume",
+    "/api/mute",
+    "/api/mouth",
+    "/api/radar",
+    "/api/bedtime",
+    "/api/awake",
+    "/api/wake",
+    "/api/schedule",
+    "/api/timezone",
+    "/api/personality",
+    "/api/eyes",
+    "/api/skin",
+    "/api/mqtt",
+    "/api/profiles/apply",
+    "/api/profiles/save",
+    "/api/profiles/default",
+    "/api/profiles/delete",
+    "/api/pals/message",
+    "/api/pals/play",
+    "/api/friends/add",
+    "/api/friends/code",
+    "/api/friends/remove",
+    "/api/forgetwifi",
+    "/api/apps/revoke",
+    "/api/factoryreset",
+];
+
+/// The Pal's raw answer, for the shared UI to read like a fetch() response.
+#[derive(Serialize)]
+pub struct PalReply {
+    status: u16,
+    body: String,
+}
+
+/// Checks a request from the shared UI: a known method and path, and a
+/// small form (the longest real value is a 120-character message).
+fn ui_request_allowed(method: &str, path: &str, form: &[(String, String)]) -> Result<bool, String> {
+    let is_get = match method {
+        "GET" => true,
+        "POST" => false,
+        _ => return Err("Unknown request".to_string()),
+    };
+    let paths = if is_get { UI_GET_PATHS } else { UI_POST_PATHS };
+    if !paths.contains(&path) {
+        return Err("The app can't do that".to_string());
+    }
+    if form.len() > 16 || form.iter().any(|(k, v)| k.len() > 32 || v.len() > 600) {
+        return Err("Request too large".to_string());
+    }
+    Ok(is_get)
+}
+
+/// The shared control UI's way to the paired Pal: the same requests the
+/// Pal's own page makes with fetch(), with this app's pairing token added.
+/// Only allow-listed paths; returns the status and body as they are.
+#[tauri::command]
+pub async fn pal_request(
+    method: String,
+    path: String,
+    form: Vec<(String, String)>,
+) -> Result<PalReply, String> {
+    let is_get = ui_request_allowed(&method, &path, &form)?;
+    let target = paired_target().await?;
+    let timeout = if path == "/api/friends/add" {
+        ADD_FRIEND_TIMEOUT_S
+    } else {
+        PAL_TIMEOUT_S
+    };
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = format!("http://{}{}", target.ip, path);
+    let req = if is_get {
+        client.get(url)
+    } else {
+        client.post(url).form(&form)
+    };
+    let res = req
+        .header("X-Pet", "1")
+        .bearer_auth(&target.token)
+        .send()
+        .await
+        .map_err(reach_error)?;
+    let status = res.status().as_u16();
+    let body = res.text().await.unwrap_or_default();
+    Ok(PalReply { status, body })
+}
+
 /// Turns CubiCare on or off.
 #[tauri::command]
 pub async fn set_care_mode(on: bool) -> Result<String, String> {
@@ -1372,6 +1472,22 @@ pub async fn start_device_timer(minutes: u32, label: String) -> Result<(), Strin
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn ui_requests_are_allow_listed() {
+        let none: Vec<(String, String)> = vec![];
+        assert_eq!(ui_request_allowed("GET", "/api/state", &none), Ok(true));
+        assert_eq!(
+            ui_request_allowed("POST", "/api/settings", &none),
+            Ok(false)
+        );
+        assert!(ui_request_allowed("POST", "/api/update", &none).is_err());
+        assert!(ui_request_allowed("POST", "/api/state", &none).is_err());
+        assert!(ui_request_allowed("GET", "/api/settings", &none).is_err());
+        assert!(ui_request_allowed("DELETE", "/api/state", &none).is_err());
+        let big = vec![("text".to_string(), "x".repeat(601))];
+        assert!(ui_request_allowed("POST", "/api/message", &big).is_err());
+    }
     use super::*;
 
     fn pick(addrs: &[&str]) -> Option<String> {

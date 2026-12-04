@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import palMarkup from "./pal-ui/pal-ui.html?raw";
+import "./pal-ui/pal-ui.css";
+import { startPalUI, type PalUI } from "./pal-ui/pal-ui.js";
 
 interface DeviceState {
   robot: string;
@@ -21,74 +24,6 @@ interface DeviceState {
   problem?: string;
   // Firmware too old to check the Pal's identity before the token is sent.
   legacy_pairing?: boolean;
-  // CubiCare; absent on firmware without it.
-  care?: CareState | null;
-  // Saved settings profiles; absent on firmware without them.
-  profile?: ProfilesState | null;
-  // Other Pals and friends; absent on firmware without PalLink.
-  pals?: PalsState | null;
-}
-
-interface NearbyPal {
-  id: string;
-  bucket: string;
-  rssi: number;
-  friend: boolean;
-  name: string;
-}
-
-interface PalFriend {
-  id: string;
-  name: string;
-  // The name with the short id added when two friends share a name; absent
-  // on firmware that doesn't send it.
-  label?: string;
-  near: string;
-  care: boolean;
-  focus: boolean;
-}
-
-interface PalsState {
-  on: boolean;
-  running: boolean;
-  greet: boolean;
-  focus: boolean;
-  channel: number;
-  quietFor: string;
-  // This Pal's short id, as other Pals list it ("Pal 3f9a").
-  me?: string;
-  code: string;
-  codeSec?: number;
-  // "expired" or "tries" shortly after a code stopped working.
-  codeLost?: string;
-  nearby: NearbyPal[];
-  friends: PalFriend[];
-  outbox: { to: string; status: string } | null;
-}
-
-interface ProfileSlot {
-  slot: number;
-  name: string;
-  empty: boolean;
-}
-
-interface ProfilesState {
-  active: number;
-  def: number;
-  modified: boolean;
-  slots: ProfileSlot[];
-}
-
-interface CareState {
-  on: boolean;
-  gesture: boolean;
-  paused: string;
-  food: number;
-  fun: number;
-  energy: number;
-  love: number;
-  need: string;
-  grumpy: boolean;
 }
 
 interface DiscoveredPal {
@@ -174,10 +109,6 @@ let lastConfirmedSkin: string | null = null;
 // When a skin change last failed; the error clears on a later good poll.
 let skinErrorAt = 0;
 const SKIN_ERROR_MIN_MS = 10_000;
-// The CubiCare toggle's last value confirmed by the Pal, and whether a
-// change is on its way (the 5 s refresh must not flip it back meanwhile).
-let lastConfirmedCare: boolean | null = null;
-let careBusy = false;
 let firmwareUpdateReady = false;
 // True from "Install Update" until the update ends (or fails).
 let otaInProgress = false;
@@ -192,13 +123,10 @@ let lastFirmwareCheckVersion: string | undefined;
 document.addEventListener("DOMContentLoaded", async () => {
   reportClockFormat();
   setupSnoozeBanner();
-  setupTabs();
+  mountPalUI();
   setupPairingModal();
   setupFocusModal();
   setupActionButtons();
-  setupCareCard();
-  setupProfilesCard();
-  setupPalsCard();
   setupCalendarTab();
   setupRemindersTab();
   setupTrayListeners();
@@ -256,29 +184,65 @@ async function setupSnoozeBanner() {
   }
 }
 
-function setupTabs() {
-  const navItems = document.querySelectorAll<HTMLButtonElement>(".nav-item");
-  const tabPanes = document.querySelectorAll<HTMLElement>(".tab-pane");
+// --------------------------------------------------------------------------
+// The Pal's controls: the shared UI (src/pal-ui, the same page the Pal
+// serves), talking to the Pal through the allow-listed pal_request command.
+// --------------------------------------------------------------------------
 
-  navItems.forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const targetTab = btn.getAttribute("data-tab");
-      if (!targetTab) return;
+interface PalReply {
+  status: number;
+  body: string;
+}
 
-      navItems.forEach((item) => item.classList.remove("active"));
-      tabPanes.forEach((pane) => pane.classList.remove("active"));
-
-      btn.classList.add("active");
-      const activePane = document.getElementById(`tab-${targetTab}`);
-      if (activePane) {
-        activePane.classList.add("active");
+function palCall(method: string, path: string, form: Record<string, string | number>) {
+  const pairs = Object.entries(form).map(([k, v]) => [k, String(v)]);
+  return invoke<PalReply>("pal_request", { method, path, form: pairs }).then(
+    (r) => {
+      let json: unknown = null;
+      try {
+        json = JSON.parse(r.body);
+      } catch {
+        // not JSON: leave it null
       }
+      return { status: r.status, json };
+    },
+    (err) => {
+      throw new Error(String(err));
+    },
+  );
+}
 
-      if (targetTab === "calendars") {
-        await refreshConnectedAccounts();
-        await syncAndPreviewEvents(false);
-      }
-    });
+let palUI: PalUI | null = null;
+
+function mountPalUI() {
+  document.getElementById("pal-ui-mount")!.innerHTML = palMarkup;
+  // Move this app's cards into their sections.
+  document.querySelectorAll<HTMLElement>("#app-cards [data-to]").forEach((card) => {
+    const slot = document.querySelector(`[data-slot="${card.dataset.to}"]`);
+    if (slot) slot.appendChild(card);
+  });
+  palUI = startPalUI(
+    {
+      get: (path) => palCall("GET", path, {}),
+      post: (path, form) => palCall("POST", path, form),
+    },
+    {
+      desktop: true,
+      pollMs: 3000,
+      onlineText: () => currentDeviceIp ?? "",
+      offlineText: "Can't reach your Pal. Check it is plugged in and on this WiFi.",
+      onUnauthorized: () => {
+        refreshDeviceStatus();
+      },
+    },
+  );
+  // The calendar list lives in Focus: refresh it when that section opens.
+  document.getElementById("u_nav")?.addEventListener("click", async (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab;
+    if (tab === "focus") {
+      await refreshConnectedAccounts();
+      await syncAndPreviewEvents(false);
+    }
   });
 }
 
@@ -323,10 +287,6 @@ async function refreshDeviceStatus() {
         skinError.classList.add("hidden");
       }
 
-      renderCare(dev.care ?? null);
-      renderProfiles(dev.profile ?? null);
-      renderPals(dev.pals ?? null);
-
       pill.className = "status-pill online";
       pillText.textContent = "Online";
 
@@ -356,10 +316,6 @@ async function refreshDeviceStatus() {
         skinEl.value = ""; // "—": the skin is unknown while offline
       }
 
-      renderCare(null);
-      renderProfiles(null);
-      renderPals(null);
-
       pill.className = "status-pill offline";
       pillText.textContent = "Offline";
 
@@ -370,9 +326,6 @@ async function refreshDeviceStatus() {
       document.getElementById("ota-card")?.classList.add("hidden");
       lastFirmwareCheckAt = 0; // re-check as soon as the Pal is back
       currentDeviceIp = null;
-      renderCare(null);
-      renderProfiles(null);
-      renderPals(null);
       nameEl.textContent = "No CubiPal Paired";
       subtitleEl.textContent = "Click Scan Network to find your Pal on this Wi-Fi, then use the show-code gesture to get its pairing code.";
       ipEl.textContent = "Not connected";
@@ -393,6 +346,8 @@ async function refreshDeviceStatus() {
       btnUnpair.disabled = true;
       if (btnTestChime) btnTestChime.disabled = true;
     }
+    // Paired, unpaired or back online: the Pal's sections catch up now.
+    palUI?.refresh();
   } catch (err) {
     console.error("Failed to query paired device:", err);
   }
@@ -500,341 +455,6 @@ function setupActionButtons() {
       skinEl.disabled = false;
     }
   });
-}
-
-const CARE_NEED_TEXT: Record<string, string> = {
-  food: "food",
-  fun: "some play",
-  energy: "a rest",
-  love: "a cuddle",
-};
-
-// A short result line under a card ("Yum!", "Friends with Bob"), shown in a
-// neutral style and hidden again after a while. Errors use the red line.
-const noteTimers = new Map<string, number>();
-function showNote(id: string, text: string) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.textContent = text;
-  el.classList.toggle("hidden", !text);
-  window.clearTimeout(noteTimers.get(id));
-  if (text) noteTimers.set(id, window.setTimeout(() => el.classList.add("hidden"), 8000));
-}
-
-// Shows CubiCare's card, or hides it when the Pal is offline or its
-// firmware has no CubiCare.
-function renderCare(care: CareState | null) {
-  const card = document.getElementById("care-card");
-  const body = document.getElementById("care-body");
-  const toggle = document.getElementById("toggle-care") as HTMLInputElement | null;
-  const status = document.getElementById("care-status");
-  if (!card || !body || !toggle || !status) return;
-  card.classList.toggle("hidden", !care);
-  if (!care) {
-    lastConfirmedCare = null;
-    return;
-  }
-  lastConfirmedCare = care.on;
-  if (!careBusy) toggle.checked = care.on;
-  body.classList.toggle("hidden", !care.on);
-  const bars: [string, number][] = [
-    ["care-food", care.food],
-    ["care-fun", care.fun],
-    ["care-energy", care.energy],
-    ["care-love", care.love],
-  ];
-  for (const [id, value] of bars) {
-    const bar = document.getElementById(id);
-    if (!bar) continue;
-    bar.style.width = `${Math.max(0, Math.min(100, value))}%`;
-    bar.classList.toggle("low", value < 35);
-    bar.parentElement?.setAttribute("aria-label", `${id.slice(5)} ${value} of 100`);
-  }
-  const paused =
-    care.paused === "bedtime"
-      ? "Paused for bedtime. "
-      : care.paused === "away"
-        ? "Paused while it sleeps with nobody at the desk. "
-        : "";
-  const mood = care.grumpy ? "Feeling neglected (it never leaves, it just misses you). " : "";
-  const wants = care.need ? `Would like ${CARE_NEED_TEXT[care.need] ?? care.need}.` : "Happy.";
-  status.textContent = paused + mood + wants;
-}
-
-function setupCareCard() {
-  const toggle = document.getElementById("toggle-care") as HTMLInputElement | null;
-  const errorEl = document.getElementById("care-error");
-  const showError = (msg: string) => {
-    if (!errorEl) return;
-    errorEl.textContent = msg;
-    errorEl.classList.remove("hidden");
-  };
-
-  toggle?.addEventListener("change", async () => {
-    const wanted = toggle.checked;
-    errorEl?.classList.add("hidden");
-    careBusy = true;
-    toggle.disabled = true;
-    try {
-      showNote("care-note", await invoke<string>("set_care_mode", { on: wanted }));
-      lastConfirmedCare = wanted;
-      document.getElementById("care-body")?.classList.toggle("hidden", !wanted);
-    } catch (e) {
-      toggle.checked = lastConfirmedCare ?? false;
-      showError(`Couldn't change CubiCare: ${e}`);
-    } finally {
-      careBusy = false;
-      toggle.disabled = false;
-      await refreshDeviceStatus();
-    }
-  });
-
-  document.querySelectorAll<HTMLButtonElement>("[data-care]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const action = btn.dataset.care!;
-      errorEl?.classList.add("hidden");
-      btn.disabled = true;
-      try {
-        showNote("care-note", await invoke<string>("care_action", { action }));
-      } catch (e) {
-        // "Not hungry right now", "Still eating", "CubiCare is off" are the
-        // Pal's answers, not failures: show them as a note. Only a Pal that
-        // can't be reached is an error.
-        if (`${e}`.startsWith("Couldn't reach")) showError(`${e}`);
-        else showNote("care-note", `${e}`);
-      } finally {
-        btn.disabled = false;
-        await refreshDeviceStatus();
-      }
-    });
-  });
-}
-
-// Shows the Profiles card, or hides it when the Pal is offline or its
-// firmware has no profiles. The dropdown is left alone while it has focus.
-let lastProfiles: ProfilesState | null = null;
-
-function renderProfiles(profiles: ProfilesState | null) {
-  lastProfiles = profiles;
-  const card = document.getElementById("profiles-card");
-  const select = document.getElementById("profile-select") as HTMLSelectElement | null;
-  const status = document.getElementById("profile-status");
-  if (!card || !select || !status) return;
-  card.classList.toggle("hidden", !profiles);
-  if (!profiles) return;
-  if (document.activeElement !== select) {
-    const keep = select.value !== "" ? select.value : String(Math.max(profiles.active, 0));
-    select.replaceChildren(
-      ...profiles.slots.map((s) => {
-        const o = document.createElement("option");
-        o.value = String(s.slot);
-        o.textContent = `${s.slot + 1}. ${s.empty ? "(empty)" : s.name}${s.slot === profiles.def ? " (my defaults)" : ""}`;
-        return o;
-      }),
-    );
-    select.value = keep;
-  }
-  const active = profiles.slots.find((s) => s.slot === profiles.active);
-  status.textContent = active
-    ? `Using ${active.name}${profiles.modified ? " (changed since)" : ""}`
-    : "Save your Pal's settings and switch between them.";
-}
-
-function setupProfilesCard() {
-  const select = document.getElementById("profile-select") as HTMLSelectElement | null;
-  const nameEl = document.getElementById("profile-name") as HTMLInputElement | null;
-  const errorEl = document.getElementById("profile-error");
-  const run = async (btnId: string, call: () => Promise<string | void>) => {
-    const btn = document.getElementById(btnId) as HTMLButtonElement | null;
-    btn?.addEventListener("click", async () => {
-      errorEl?.classList.add("hidden");
-      btn.disabled = true;
-      try {
-        showNote("profile-note", (await call()) ?? "");
-      } catch (e) {
-        if (errorEl) {
-          errorEl.textContent = `${e}`;
-          errorEl.classList.remove("hidden");
-        }
-      } finally {
-        btn.disabled = false;
-        await refreshDeviceStatus();
-      }
-    });
-  };
-  const slot = () => Number(select?.value ?? 0);
-  run("btn-profile-apply", () => invoke<string>("apply_profile", { slot: String(slot()) }));
-  run("btn-profile-save", async () => {
-    // Saving over a used slot replaces what it holds: ask first.
-    const old = lastProfiles?.slots.find((x) => x.slot === slot());
-    if (old && !old.empty && !confirm(`Replace "${old.name}" with your Pal's current settings?`)) return;
-    const msg = await invoke<string>("save_profile", { slot: slot(), name: nameEl?.value ?? "" });
-    if (nameEl) nameEl.value = "";
-    return msg;
-  });
-  run("btn-profile-default", () => invoke<string>("set_default_profile", { slot: slot() }));
-  run("btn-profile-restore", () => invoke<string>("apply_profile", { slot: "default" }));
-  run("btn-profile-delete", async () => {
-    const old = lastProfiles?.slots.find((x) => x.slot === slot());
-    if (!old || old.empty || !confirm(`Delete "${old.name}"?`)) return;
-    return invoke<string>("delete_profile", { slot: slot() });
-  });
-  run("btn-profile-factory", async () => {
-    if (
-      !confirm(
-        "Go back to the factory settings? This switches CubiCare off, turns sound on and the bedtime schedule off. WiFi, names, pairing, time zone, clock, eye height and saved profiles are kept.",
-      )
-    )
-      return;
-    return invoke<string>("apply_profile", { slot: "factory" });
-  });
-}
-
-// What the Pal's last message to a friend came to, in plain words.
-const MESSAGE_STATUS: Record<string, string> = {
-  sending: "sending...",
-  delivered: "delivered",
-  busy: "they are busy right now, try again in a few seconds",
-  bedtime: "they are asleep for the night",
-  failed: "couldn't reach them",
-};
-
-// Signal strength, not a place: how the "Add a friend" list describes a Pal.
-const NEAR_PLAIN: Record<string, string> = { desk: "very close", nearby: "nearby", far: "far" };
-
-let messageSent = false;
-
-const NEAR_TEXT: Record<string, string> = {
-  desk: "at your desk",
-  nearby: "nearby",
-  far: "far away",
-  away: "not around",
-};
-
-// Refills a dropdown unless the user is in it, keeping the chosen value.
-function fillSelect(select: HTMLSelectElement, items: { value: string; label: string }[]) {
-  if (document.activeElement === select) return;
-  const keep = select.value;
-  select.replaceChildren(
-    ...items.map((i) => {
-      const o = document.createElement("option");
-      o.value = i.value;
-      o.textContent = i.label;
-      return o;
-    }),
-  );
-  if (items.some((i) => i.value === keep)) select.value = keep;
-}
-
-// Shows the Friends card, or hides it when the Pal is offline or its
-// firmware has no PalLink.
-function renderPals(pals: PalsState | null) {
-  const card = document.getElementById("pals-card");
-  const status = document.getElementById("pals-status");
-  const list = document.getElementById("pals-friends");
-  const to = document.getElementById("pals-to") as HTMLSelectElement | null;
-  const add = document.getElementById("pals-add") as HTMLSelectElement | null;
-  if (!card || !status || !list || !to || !add) return;
-  card.classList.toggle("hidden", !pals);
-  if (!pals) return;
-  const parts: string[] = [];
-  if (!pals.on) parts.push("Talking to other Pals is off (turn it on in Open Web Control)");
-  else if (!pals.running) parts.push("Waiting for WiFi");
-  else parts.push(pals.nearby.length ? `${pals.nearby.length} Pal(s) around` : "No other Pals heard");
-  if (pals.me && pals.on) parts.push(`This Pal is "Pal ${pals.me}" in other Pals' lists`);
-  if (pals.quietFor) parts.push(`Quiet while ${pals.quietFor} is focusing`);
-  if (pals.code) {
-    parts.push(
-      `My friend code: ${pals.code.slice(0, 3)} ${pals.code.slice(3)} (Pal ${pals.me ?? ""}, valid for another ${Math.max(1, pals.codeSec ?? 0)} s)`,
-    );
-  } else if (pals.codeLost === "tries") {
-    parts.push('The friend code was used up by wrong tries. Press "Show my friend code" again');
-  } else if (pals.codeLost === "expired") {
-    parts.push('The friend code expired. Press "Show my friend code" again');
-  }
-  if (pals.outbox) parts.push(`Last message: ${MESSAGE_STATUS[pals.outbox.status] ?? pals.outbox.status}`);
-  status.textContent = parts.join(". ");
-  // Keep the typed message until it is delivered, so a busy or sleeping
-  // friend doesn't cost the user a retype.
-  if (messageSent && pals.outbox) {
-    if (pals.outbox.status === "delivered") {
-      const box = document.getElementById("pals-message") as HTMLInputElement | null;
-      if (box) box.value = "";
-      messageSent = false;
-    } else if (pals.outbox.status !== "sending") {
-      messageSent = false;
-    }
-  }
-
-  list.replaceChildren(
-    ...pals.friends.map((f) => {
-      const li = document.createElement("li");
-      const label = document.createElement("span");
-      label.textContent = `${f.label || f.name}: ${NEAR_TEXT[f.near] ?? f.near}${f.focus ? ", focusing" : ""}`;
-      const remove = document.createElement("button");
-      remove.className = "btn btn-secondary text-xs";
-      remove.textContent = "Remove";
-      remove.addEventListener("click", () => {
-        if (!confirm(`Stop being friends with ${f.label || f.name}?`)) return;
-        runPalsCall(remove, () => invoke<string>("remove_pal_friend", { id: f.id }));
-      });
-      li.append(label, remove);
-      return li;
-    }),
-  );
-  fillSelect(
-    to,
-    pals.friends.map((f) => ({ value: f.id, label: f.label || f.name })),
-  );
-  fillSelect(
-    add,
-    pals.nearby
-      .filter((n) => !n.friend)
-      .map((n) => ({
-        value: n.id,
-        label: `Pal ${n.id.slice(-4)}${n.name ? ` (${n.name})` : ""} - ${NEAR_PLAIN[n.bucket] ?? n.bucket}`,
-      })),
-  );
-}
-
-async function runPalsCall(btn: HTMLButtonElement, call: () => Promise<string | void>) {
-  const errorEl = document.getElementById("pals-error");
-  errorEl?.classList.add("hidden");
-  btn.disabled = true;
-  try {
-    showNote("pals-note", (await call()) ?? "");
-  } catch (e) {
-    if (errorEl) {
-      errorEl.textContent = `${e}`;
-      errorEl.classList.remove("hidden");
-    }
-  } finally {
-    btn.disabled = false;
-    await refreshDeviceStatus();
-  }
-}
-
-function setupPalsCard() {
-  const to = document.getElementById("pals-to") as HTMLSelectElement | null;
-  const add = document.getElementById("pals-add") as HTMLSelectElement | null;
-  const message = document.getElementById("pals-message") as HTMLInputElement | null;
-  const code = document.getElementById("pals-code") as HTMLInputElement | null;
-  const bind = (id: string, call: () => Promise<string | void>) => {
-    const btn = document.getElementById(id) as HTMLButtonElement | null;
-    btn?.addEventListener("click", () => runPalsCall(btn, call));
-  };
-  bind("btn-pals-send", async () => {
-    const msg = await invoke<string>("send_pal_message", { to: to?.value ?? "", text: message?.value ?? "" });
-    messageSent = true; // the box is cleared once the Pal reports "delivered"
-    return msg;
-  });
-  bind("btn-pals-play", () => invoke<string>("invite_pal_play", { to: to?.value ?? "" }));
-  bind("btn-pals-add", async () => {
-    const msg = await invoke<string>("add_pal_friend", { id: add?.value ?? "", code: code?.value ?? "" });
-    if (code) code.value = "";
-    return msg;
-  });
-  bind("btn-pals-code", () => invoke<string>("show_friend_code"));
 }
 
 function setupPairingModal() {

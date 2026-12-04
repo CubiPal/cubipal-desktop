@@ -122,6 +122,7 @@ pub fn run() {
             device::scan_for_pals,
             device::pair_pal,
             device::get_paired_device,
+            device::pal_request,
             device::unpair_pal,
             device::set_device_skin,
             device::set_care_mode,
