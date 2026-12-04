@@ -264,6 +264,8 @@ async function refreshDeviceStatus() {
     const btnTestChime = document.getElementById("btn-test-chime") as HTMLButtonElement;
     const noticeEl = document.getElementById("device-notice");
     noticeEl?.classList.toggle("hidden", !(dev && dev.connected && dev.legacy_pairing));
+    // First run: no Pal paired yet, so say what the app is for.
+    document.getElementById("device-intro")?.classList.toggle("hidden", !!dev);
 
     if (dev && dev.connected) {
       currentDeviceIp = dev.ip;
